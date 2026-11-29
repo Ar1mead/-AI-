@@ -22,7 +22,7 @@ from core.csd import (
     GroundedMemoryProposalPipeline,
     GroundedSourceAssertion,
 )
-from core.csd.cognitive import OBSERVATION_EVENT, OBSERVATION_EVENT_V2
+from core.csd.cognitive import OBSERVATION_EVENT, OBSERVATION_EVENT_V2, PROPOSAL_EVENT
 
 
 class _GroundedProvider:
@@ -319,6 +319,35 @@ class CSDObservationV2Tests(unittest.TestCase):
                 event.event_id
             )
         self.assertFalse(hasattr(provider, "observation"))
+
+
+    def test_ordinary_memory_proposal_accepts_valid_v2_observation(self):
+        event = observation_evidence_to_csd_event(self.evidence(complete=True))
+        self.store.submit_event(event)
+        proposal = CognitiveEvent(
+            event_id="evt-ordinary-proposal-from-v2",
+            occurred_at="2026-11-16T10:00:03+00:00",
+            correlation_id="ordinary-v2-proposal",
+            event_type=PROPOSAL_EVENT,
+            source="test.ordinary-v2-proposal",
+            payload={
+                "proposal_id": "ordinary-memory-from-v2",
+                "memory_kind": "episodic_candidate",
+                "candidate_content": "A silver leaf rested on a windowsill.",
+                "evidence_event_ids": [event.event_id],
+                "origin": {"component": "test.ordinary-v2-proposal", "version": "0.1"},
+                "uncertainty": {"label": "fixture_only", "confidence": None},
+                "based_on": {"state_version": 0},
+                "operation": "create",
+            },
+        )
+        self.store.submit_event(proposal)
+        result = self.store.evaluate_proposal("ordinary-memory-from-v2")
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(
+            self.store.get_memories()[0]["evidence_event_ids"],
+            [event.event_id],
+        )
 
 
 if __name__ == "__main__":

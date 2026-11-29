@@ -553,27 +553,58 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
         *,
         sequence: int,
         proposal_family: str,
-    ) -> None:
-        """Validate chronology and source-observation integrity for available evidence.
+    ) -> tuple[dict[str, Any] | None, ...]:
+        """Resolve evidence from one active CSD snapshot and verify every extant event.
 
-        Missing evidence remains a legitimate pending-proposal condition and is
-        handled by deterministic evaluation. Existing references must point
-        backward in the event log. Existing observations are read through the
-        ordinary integrity path before they can be trusted as source records.
+        Missing references remain distinguishable from intact wrong-type events.
+        Every existing event is read through get_event so payload/envelope digests
+        and event-local shape are checked before its type can be classified.
         """
+        if db is not self._db:
+            raise CognitiveIntegrityError(
+                "evidence history validation must use the active store connection"
+            )
+        if not db.in_transaction:
+            raise CognitiveIntegrityError(
+                "evidence history validation requires an active transaction"
+            )
+        if (
+            not isinstance(sequence, int)
+            or isinstance(sequence, bool)
+            or sequence < 1
+        ):
+            raise CognitiveIntegrityError(
+                "evidence history sequence must be a positive integer"
+            )
+
+        resolved: list[dict[str, Any] | None] = []
         for evidence_event_id in evidence_event_ids:
             row = db.execute(
-                "SELECT sequence,event_type FROM events WHERE event_id=?",
+                "SELECT sequence FROM events WHERE event_id=?",
                 (evidence_event_id,),
             ).fetchone()
             if row is None:
+                resolved.append(None)
                 continue
-            if int(row["sequence"]) >= sequence:
+            stored_sequence = int(row["sequence"])
+            if stored_sequence >= sequence:
                 raise CognitiveIntegrityError(
                     f"{proposal_family} evidence must reference an earlier event"
                 )
-            if row["event_type"] in {OBSERVATION_EVENT, OBSERVATION_EVENT_V2}:
-                self.get_event(evidence_event_id)
+            try:
+                evidence_record = self.get_event(
+                    evidence_event_id, _validate_decision_context=False
+                )
+            except KeyError as exc:
+                raise CognitiveIntegrityError(
+                    f"{proposal_family} evidence disappeared within one CSD snapshot"
+                ) from exc
+            if int(evidence_record["sequence"]) != stored_sequence:
+                raise CognitiveIntegrityError(
+                    f"{proposal_family} evidence sequence changed within one CSD snapshot"
+                )
+            resolved.append(evidence_record)
+        return tuple(resolved)
 
     def _validate_grounded_proposal_event_history(
         self,
@@ -720,22 +751,24 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                 )
 
             outcome = event.payload["outcome"]
-            for evidence_event_id in expected_evidence_ids:
-                evidence_row = db.execute(
-                    "SELECT sequence,event_type FROM events WHERE event_id=?",
-                    (evidence_event_id,),
-                ).fetchone()
-                if evidence_row is None:
+            evidence_records = self._validate_existing_evidence_history(
+                db,
+                expected_evidence_ids,
+                sequence=sequence,
+                proposal_family="memory decision",
+            )
+            for evidence_event_id, evidence_record in zip(
+                expected_evidence_ids, evidence_records
+            ):
+                if evidence_record is None:
                     if outcome not in {"needs_more_evidence", "rejected"}:
                         raise CognitiveIntegrityError(
                             "decision references missing historical evidence"
                         )
                     continue
-                if int(evidence_row["sequence"]) >= sequence:
-                    raise CognitiveIntegrityError(
-                        "decision evidence must precede its decision event"
-                    )
-                if evidence_row["event_type"] not in {OBSERVATION_EVENT, OBSERVATION_EVENT_V2} and outcome != "rejected":
+                if evidence_record["event_type"] not in {
+                    OBSERVATION_EVENT, OBSERVATION_EVENT_V2
+                } and outcome != "rejected":
                     raise CognitiveIntegrityError(
                         "decision references disallowed historical evidence type"
                     )
@@ -1914,25 +1947,32 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
 
         # A decision is replayable only when its provenance is present in the
         # preceding event history. Missing evidence is permitted solely for a
-        # needs_more_evidence outcome; it can never support acceptance.
-        for evidence_id in expected_evidence_ids:
-            evidence = db.execute(
-                "SELECT event_type FROM events WHERE event_id=?", (evidence_id,)
-            ).fetchone()
-            if evidence is None:
-                if outcome not in {"needs_more_evidence", "rejected"}:
-                    raise CognitiveIntegrityError("decision references missing evidence")
-                continue
-            if evidence["event_type"] not in {OBSERVATION_EVENT, OBSERVATION_EVENT_V2} and outcome != "rejected":
-                raise CognitiveIntegrityError("decision references disallowed evidence type")
-
-        evaluated_version = payload.get("evaluated_state_version")
+        # needs_more_evidence or rejected outcome; it can never support acceptance.
         event_sequence_row = db.execute(
             "SELECT sequence FROM events WHERE event_id=?", (event.event_id,)
         ).fetchone()
         if event_sequence_row is None:
             raise CognitiveIntegrityError("decision event is missing from durable history")
         event_sequence = int(event_sequence_row["sequence"])
+        evidence_records = self._validate_existing_evidence_history(
+            db,
+            expected_evidence_ids,
+            sequence=event_sequence,
+            proposal_family="memory decision",
+        )
+        for evidence_id, evidence_record in zip(
+            expected_evidence_ids, evidence_records
+        ):
+            if evidence_record is None:
+                if outcome not in {"needs_more_evidence", "rejected"}:
+                    raise CognitiveIntegrityError("decision references missing evidence")
+                continue
+            if evidence_record["event_type"] not in {
+                OBSERVATION_EVENT, OBSERVATION_EVENT_V2
+            } and outcome != "rejected":
+                raise CognitiveIntegrityError("decision references disallowed evidence type")
+
+        evaluated_version = payload.get("evaluated_state_version")
         decision_number = self._decision_replay_context_for(
             db
         ).decision_number_for(DECISION_EVENT, event_sequence)
@@ -2258,18 +2298,33 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                 evidence_event_ids = proposal["evidence_event_ids"]
                 decision_policy_id = POLICY_ID
                 decision_policy_version = POLICY_VERSION
-                for evidence_id in evidence_event_ids:
-                    try:
-                        evidence_record = self.get_event(evidence_id)
-                    except KeyError:
+                proposal_event_row = db.execute(
+                    "SELECT sequence FROM events WHERE event_id=?",
+                    (row["proposal_event_id"],),
+                ).fetchone()
+                if proposal_event_row is None:
+                    raise CognitiveIntegrityError(
+                        "proposal event is missing from event history"
+                    )
+                evidence_records = self._validate_existing_evidence_history(
+                    db,
+                    evidence_event_ids,
+                    sequence=int(proposal_event_row["sequence"]),
+                    proposal_family="memory proposal evaluation",
+                )
+                for evidence_id, evidence_record in zip(
+                    evidence_event_ids, evidence_records
+                ):
+                    if evidence_record is None:
                         outcome = "needs_more_evidence"
                         reason = f"referenced evidence event is missing: {evidence_id}"
                         break
-                    if evidence_record["event_type"] not in {OBSERVATION_EVENT, OBSERVATION_EVENT_V2}:
+                    if evidence_record["event_type"] not in {
+                        OBSERVATION_EVENT, OBSERVATION_EVENT_V2
+                    }:
                         outcome = "rejected"
                         reason = f"evidence event is not an allowed observation: {evidence_id}"
                         break
-                    self._validate_observation(evidence_record["payload"])
 
             current_state_version = self._authoritative_state_version(db)
             self._assert_accepted_projection_consistent()

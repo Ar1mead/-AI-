@@ -17,7 +17,10 @@ from core.csd import (
 )
 from core.csd.cognitive import (
     DECISION_EVENT,
+    DECISION_SOURCE,
     OBSERVATION_EVENT,
+    POLICY_ID,
+    POLICY_VERSION,
     PROPOSAL_EVENT,
 )
 
@@ -633,6 +636,109 @@ class CognitiveMemoryStoreTests(unittest.TestCase):
         )
         self.assertEqual(len(self.store.get_memories()), 1)
         self.assertEqual(self.store.get_state_snapshot()["state_version"], 1)
+
+
+    def _seed_wrong_type_evidence_proposal(self):
+        wrong_type = self.proposal(
+            event_id="evt-wrong-type-proposal",
+            proposal_id="proposal-used-as-evidence",
+            evidence_ids=["evt-intentionally-missing"],
+        )
+        self.store.submit_event(wrong_type)
+        target = self.proposal(
+            event_id="evt-target-proposal",
+            proposal_id="proposal-with-wrong-type-evidence",
+            evidence_ids=[wrong_type.event_id],
+        )
+        self.store.submit_event(target)
+        return wrong_type, target
+
+    def test_evidence_history_requires_store_transaction_and_connection(self):
+        with self.assertRaisesRegex(CognitiveIntegrityError, "active transaction"):
+            self.store._validate_existing_evidence_history(
+                self.store._db, [], sequence=1, proposal_family="test"
+            )
+
+        foreign = sqlite3.connect(self.db_path)
+        try:
+            foreign.execute("BEGIN")
+            with self.assertRaisesRegex(CognitiveIntegrityError, "store connection"):
+                self.store._validate_existing_evidence_history(
+                    foreign, [], sequence=1, proposal_family="test"
+                )
+        finally:
+            foreign.rollback()
+            foreign.close()
+
+        self.store.submit_event(self.observation())
+        with self.store._tx() as db:
+            with self.assertRaisesRegex(CognitiveIntegrityError, "earlier event"):
+                self.store._validate_existing_evidence_history(
+                    db,
+                    ["evt-observation-1"],
+                    sequence=1,
+                    proposal_family="test",
+                )
+
+    def test_existing_clean_wrong_type_evidence_is_rejected_not_missing(self):
+        self._seed_wrong_type_evidence_proposal()
+        result = self.store.evaluate_proposal(
+            "proposal-with-wrong-type-evidence"
+        )
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("not an allowed observation", result["reason"])
+        self.assertEqual(self.store.get_memories(), [])
+
+    def test_decision_history_integrity_reads_corrupt_wrong_type_evidence(self):
+        wrong_type, _ = self._seed_wrong_type_evidence_proposal()
+        result = self.store.evaluate_proposal(
+            "proposal-with-wrong-type-evidence"
+        )
+        self.assertEqual(result["status"], "rejected")
+
+        self.store._db.execute("DROP TRIGGER events_no_update")
+        self.store._db.execute(
+            "UPDATE events SET event_digest='tampered' WHERE event_id=?",
+            (wrong_type.event_id,),
+        )
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_event(result["decision_event_id"])
+
+    def test_apply_decision_integrity_reads_corrupt_wrong_type_evidence(self):
+        wrong_type, target = self._seed_wrong_type_evidence_proposal()
+        self.store._db.execute("DROP TRIGGER events_no_update")
+        self.store._db.execute(
+            "UPDATE events SET event_digest='tampered' WHERE event_id=?",
+            (wrong_type.event_id,),
+        )
+        decision = CognitiveEvent(
+            event_id=f"csd-decision:{target.payload['proposal_id']}:1",
+            occurred_at="2026-11-14T10:02:00+00:00",
+            correlation_id=f"proposal:{target.payload['proposal_id']}",
+            event_type=DECISION_EVENT,
+            source=DECISION_SOURCE,
+            payload={
+                "proposal_id": target.payload["proposal_id"],
+                "proposal_event_id": target.event_id,
+                "outcome": "rejected",
+                "policy": {"id": POLICY_ID, "version": POLICY_VERSION},
+                "evidence_event_ids": [wrong_type.event_id],
+                "semantic_review_event_ids": [],
+                "semantic_review_status": "not_applicable",
+                "semantic_review_applied": False,
+                "reason": "synthetic rejection for integrity regression",
+                "evaluated_state_version": 0,
+                "transition_id": None,
+                "memory_id": None,
+            },
+        )
+        payload_json = self.store._validate_event(decision, internal=True)
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store._append_event(decision, payload_json, internal=True)
+        self.assertEqual(
+            self.store.get_proposal(target.payload["proposal_id"])["status"],
+            "pending",
+        )
 
 
 if __name__ == "__main__":
