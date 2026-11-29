@@ -3,8 +3,8 @@
 > Repository: `Ar1mead/QQBOT`  
 > Last updated: 2026-11-29 (UTC+08:00)  
 > Active development branch: `feature/csd-cognitive-memory-slice`  
-> Latest code/test checkpoint: `4f2c92772f31f4315e25320d193b72d86511b2c6` (Windows worker path/cleanup regression corrections and CSD persistence test-fixture corrections; verified by Run #825)  
-> Run #825 verified code/CI head: `bf1d1010e3352a8dcecefd34e474523aab78cb2f` (full matrix passed); documentation-only commits followed. Re-fetch the live branch ref before next work.  
+> Latest code/test checkpoint: `3b30c13f63673764c627a56741ddbe41fa0b2042` (shared CSD evidence resolver; verified by Run #828 on Ubuntu and Windows, 663 tests discovered per OS)  
+> Run #828 verified code/CI head: `3b30c13f63673764c627a56741ddbe41fa0b2042` (full matrix passed); later commits `01963ced` and `6dc19ce` are documentation-only. Re-fetch the live branch ref before next work.  
 > Live branch / PR #1 head: always fetch the current GitHub ref; this ledger records code checkpoints, not a substitute for live ref verification.  
 > Default branch: `main`  
 > PR #1 policy: Draft / Open / Unmerged — never merge.
@@ -3159,3 +3159,17 @@ The alias contract cannot safely be implemented as plain SHA-256 or as a simple 
 Do not start by editing Reviewer DTO fields. First perform a bounded source audit of executable entrypoints, packaging/install layout, runtime ownership, current process launch and configuration, and Windows service/user-session options. From that evidence, specify the smallest dedicated QQBOT Host process that can own the CSD database and Host-only key provider independently of DSH/SurfCore. Then implement only the minimal Host/key-custody foundation and its focused tests. Once that foundation exists, inject versioned, purpose-separated HMAC alias operations into live reviewer snapshot creation and Recovery; then implement the allowlisted DTO and durable review-event redesign with recursive privacy and unlinkability tests.
 
 Do not expand into a generic RPC framework. Do not connect a remote reviewer provider until canonical identifiers and stable cross-call correlators are excluded by construction and the privacy tests pass.
+
+
+## Independent Host deployment prerequisite audit — 2026-11-29
+
+- Live branch HEAD at audit start: `6dc19ce11dbd9e56990de66de47b8b2877808ceb`; PR #1 head matched. PR remained Open / Draft / Unmerged, base `main`, mergeable=false. No PR state, branch history or workflow settings were changed.
+- Source/test checkpoint is `3b30c13f63673764c627a56741ddbe41fa0b2042`; comparison confirms the later `01963ced08ea5d3acb6396531889b16f691ca0f1` and current `6dc19ce` commits are documentation-only. Run #828 (ID `46272538927`) ran actual checkout/compile/test steps; Ubuntu and Windows both succeeded, 52 workflow steps per job, 663 tests discovered per OS. No new test was run in this audit.
+- Repository tree contains 169 tracked paths. Root has only `README.md`; no package/install manifest, requirements lock, Python Host entrypoint, installer, service definition, named-pipe server or production Host composition root. Existing runtime bundle builder packages the isolated Worker runtime only.
+- Existing `WorkerHost` is injected-executor orchestration and creates no process. Windows AppContainer/Job Object/CreateProcess/pipe components are primitives without a concrete production WorkerExecutor factory or DSH/SurfCore call site.
+- SurfCore v0.8.8 pinned-source findings remain: extensions are dynamically imported into the DSH plugin process; the QQ bridge is a child process but inherits the parent environment and is not QQBOT's isolated Worker. Neither is an acceptable Host key boundary.
+- **Architecture recommendation:** one dedicated low-privilege Windows service is the production Host and sole CSD database owner. It owns identity pseudonymization, Ed25519 signing, pinned public-key verification, authorization, Worker lifecycle and v3 CSD append. DSH/SurfCore is an untrusted client over one bounded local named-pipe observation API. Do not expose generic RPC or DB/key operations.
+- A normal same-user interactive process is development-only, not production key isolation. Service identity, service-SID ACL, named-pipe peer checks, profile/DPAPI behavior and shutdown/restart semantics must be proven on Windows 11. DPAPI/Windows Credential Manager are candidates only; no provider selected or implemented.
+- Key lifecycle decision: explicit first provisioning under the service identity; independent 256-bit identity HMAC key and Ed25519 signing keypair from OS CSPRNG; no silent startup regeneration; Stage 1A identity key version pinned; retain historical identity keys for alias reconstruction and historical public keys for signature verification; explicit rotation/migration only; database and key-version backup/restore coordinated.
+- No source/test code changed, no service installed/launched, no test or Actions run triggered. Windows SQLite `SQLITE_READONLY` remains separate and unresolved; preserve WAL and `synchronous=FULL` pending the exact local diagnostic payload.
+- Next implementation gate: add a minimal package/dependency manifest and Host service lifecycle shell; then prove OS key custody under the actual service identity; then named-pipe caller/scope checks; then concrete WorkerExecutor + exclusive CSD ownership; finally v3 attested ingestion and end-to-end Recovery. Keep remote Reviewer Provider disconnected until recursive privacy and cross-proposal unlinkability tests pass.
