@@ -747,3 +747,73 @@ This confirms the previously tracked gap: decision history and `_apply_decision(
 - Schema validation answers “does this payload have the expected shape?” It does not answer “did a trusted Host validate and pseudonymize it?”.
 - A v2 `untrusted: true` marker is a statement in caller-controlled payload data, not a cryptographic attestation.
 - Therefore v1/v2 must remain explicitly legacy/unattested. New v3 acceptance should require a verifier-backed attestation and a trusted Host-only ingress capability; public callers must not be able to manufacture the attestation or provide a self-selected trust key.
+
+
+## 24. DSH / SurfCore pinned-source production composition audit — 2026-11-29
+
+### 24.1 Exact public source baselines
+
+This pass used the exact versions already established for the owner's installation; it did not ask the owner to export files again.
+
+- SurfCore v0.8.8, tag commit: 0deb8261afe4c31b3127759ee4de36a1439cf422.
+- DSH dsh-v0.2.2-rc.3, tag commit: 38a6a5c965aa99ab525161efb7cc5cf1fe62fced.
+- Relevant SurfCore files: plugins/surfcore/package.json, plugins/surfcore/lib/index.js, plugins/surfcore/lib/extensions.js, plugins/surfcore/lib/bridge.js, and plugins/surfcore/lib/scheduler.js.
+- Relevant DSH files: docs/subsystems/sandbox.zh.md, packages/sandbox/sandbox-windows-acl/README.zh.md, and packages/sandbox/sandbox-windows-acl/src/runner.ts.
+
+The source tree and call sites below are repository-proven for these tags. They do not prove that the currently installed local files are byte-identical to those tags or reveal the owner's current bili.config.json override.
+
+### 24.2 What SurfCore actually loads and starts
+
+1. plugins/surfcore/package.json declares main: ./lib/index.js. That module exports apply(ctx) and injects DSH services webServer, connection, and sessionController. This is the DSH-host plugin entrypoint; it is not a Worker process entrypoint.
+2. apply(ctx) constructs PlatformRegistry and ExtensionHost in the plugin runtime. It registers platform status and supplies memory/alignment/bridge APIs to the extension host.
+3. ExtensionHost.activate() loads enabled extension entries with Node's dynamic import(), then directly awaits activateFn(api). It does not spawn a process, create a Worker thread, or apply an OS sandbox. Example extensions are disabled by default and require explicit enablement, but enabled extension code executes with the DSH plugin process's ambient Node privileges.
+4. The extension API explicitly exposes paths including dshState, qqConfig, biliConfig, and biliCred. Since the module is imported in-process and can use Node built-ins, this API is not a security boundary against a malicious or compromised extension. Treat installed/enabled extensions as trusted host code; never place untrusted adapters in this extension loader and assume they are sandboxed.
+
+### 24.3 The real child process is the QQ bridge, not the QQBOT Worker
+
+plugins/surfcore/lib/bridge.js:start() does create a separate Node child process:
+
+- It starts src/bridge.js using spawn(nodeExe, ...), detached with ignored stdio.
+- It constructs the child's environment as { ...process.env }, then optionally overrides DSH_WEB_URL.
+- This is a process boundary for the QQ bridge's lifecycle, but the source does not apply a restricted environment allowlist, Job Object, restricted token, AppContainer, or QQBOT Worker protocol to that child.
+
+Therefore the accurate distinction is:
+
+- QQ bridge child process: present in SurfCore.
+- Dedicated untrusted observation Worker / concrete WorkerExecutor / WorkerHost production composition: absent from the inspected SurfCore v0.8.8 tree.
+- QQBOT AppContainer Worker integration: not wired by this SurfCore entrypoint.
+- Do not mistake spawn(src/bridge.js) for the missing Worker executor.
+
+### 24.4 DSH sandbox is a separate capability, with a significant SurfCore default
+
+In SurfCore plugins/surfcore/lib/scheduler.js:
+
+- applySessionPermissionTo() changes one Bilibili DSH session through ctx.permissionPresets.set(session, target).
+- ensurePermission() reads config().agent?.sandbox || 'danger-full-access' and applies it during session setup/ticks; the session/created listener applies the same configured target before the first prompt.
+- Thus the code default is danger-full-access; an explicit bili.config.json value can override it. This audit cannot infer the owner's current local override.
+
+The exact DSH dsh-v0.2.2-rc.3 sandbox contract says:
+
+- Sandbox modes govern file effects, not network or process visibility.
+- danger-full-access bypasses confinement; the consumer directly spawns the original argv instead of invoking the sandbox.
+- The Windows dsh-sandbox-windows-acl backend uses a WRITE_RESTRICTED restricted token, Low integrity and ACL grants for write confinement. Its own documentation describes partial enforcement and says read-side/network isolation require other mechanisms. This is not the QQBOT AppContainer worker implementation.
+
+This is a real security-relevant default, not proof that the owner's current Bilibili session is unrestricted: the local config override and actual session state remain unverified. Before using Bilibili autonomous actions as a trusted integration path, inspect the effective setting and the actual tools available to that session. Do not silently change the owner's configuration in this audit.
+
+### 24.5 Answers to the production-chain questions
+
+| Question | Pinned-source finding | Disposition |
+| --- | --- | --- |
+| Does SurfCore create a process? | Yes: it spawns the QQ bridge src/bridge.js. | Not the observation Worker; child inherits the full parent environment. |
+| Does SurfCore select QQBOT's Windows executor? | No such WorkerExecutor/factory/registry or CSD adapter composition appears in the v0.8.8 source tree. | Not wired. |
+| Is extension code isolated from DSH secrets? | No: enabled extensions are dynamically imported in-process; the API exposes the Bilibili credential path and DSH state/config paths. | Extensions are trusted host code, not a sandbox. |
+| Does a WorkerResponse enter CSD through a Host-verified route? | SurfCore v0.8.8 has no QQBOT WorkerResponse/CSD ingestion route. | No production integration exists to validate. |
+| Does DSH's sandbox supply the missing AppContainer boundary? | No: it is a separate per-command file-effect sandbox; danger-full-access bypasses it, and the Windows backend is restricted-token/ACL based. | Do not reuse it as proof of QQBOT Worker isolation. |
+
+### 24.6 Architecture consequence and next gate
+
+- Do not integrate QQBOT by loading WorkerHost, platform adapters, or untrusted code into SurfCore's apply(ctx) or ExtensionHost and calling that isolation.
+- A future integration needs a dedicated trusted Host composition root that launches a concrete Worker process with a minimal environment and explicit handles, applies the intended Windows isolation, validates the response, pseudonymizes/attests it, and alone owns the CSD v3 append capability.
+- The current SurfCore bridge launcher is not reusable as that Worker launcher without redesign: its full process.env inheritance violates the intended least-privilege worker boundary.
+- Keep CSD v1/v2 explicitly legacy/unattested. The public in-process v1/v2 ingress and decision-evidence semantic-validation gaps in §23.6–§23.7 remain open.
+- No source/test files were changed and no tests were executed. This is pinned-source static analysis, not a local runtime trace, AppContainer token inspection, or verification of the owner's effective Bilibili permission override.
