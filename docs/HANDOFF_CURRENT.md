@@ -2483,3 +2483,13 @@ After reading, verify live branch HEAD, PR #1 and latest Actions jobs. Never tru
 - Windows SQLite `SQLITE_READONLY` 仍未解决。未取得精确 traceback、SQLite error code/name、DB 与 sidecar 路径前，不改变 WAL、`synchronous=FULL`、锁或重试策略。
 - Host v3 attestation/ingestion 尚未实现；Reviewer Provider 继续保持断开。
 - PR #1 必须继续 Open / Draft / Unmerged，base=`main`。
+
+
+## 最新交接 — Python 包元数据第一步完成（2026-11-29）
+
+- 最新分支已增加根目录 `pyproject.toml`，distribution name=`qqbot-individual`，version=`0.1.0`，要求 CPython `>=3.12,<3.13`，setuptools 构建；仅发现/打包现有 `adapters*` 与 `core*`，排除 tests；当前无外部 runtime dependencies。
+- README 已说明：该元数据不等于 Windows Service、Host 命令、密钥初始化或生产运行时。
+- 仅做了 TOML 解析和关键字段断言（Python 3.13.5 tomllib）。没有构建 wheel、pip install、Python 3.12 测试或 CI 验证。没有触发 Actions，避免不必要的潜在费用。
+- 没有添加 Host CLI/service lifecycle，没有打开 CSD DB，没有生成/保存密钥，也没有改变现有运行时行为。
+- 下一步先比较 Windows SCM 直接实现、pywin32 和固定版本外部 service wrapper，检查 CPython 3.12 支持、服务身份与 service-SID ACL、stop/restart、安装升级/卸载和打包复杂度；确认后再实现最小 fail-closed Host lifecycle。
+- 当前代码测试 checkpoint 仍为 Run #828 验证的 `3b30c13f63673764c627a56741ddbe41fa0b2042`；本次 `pyproject.toml` 属于新增构建元数据，未由现有 workflow 验证。不要声称本次 Host 已经可执行或生产就绪。
