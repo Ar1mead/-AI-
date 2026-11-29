@@ -35,7 +35,7 @@ ERROR_GEN_FAILURE = 31
 INFINITE = 0xFFFFFFFF
 STOP_WAIT_HINT_MS = 20_000
 SERVICE_SPECIFIC_FAILURE = 1
-_SERVICE_NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}\\Z")
+_SERVICE_NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}\Z")
 
 class WindowsServiceError(RuntimeError):
     """Raised when SCM setup or service lifecycle reporting fails."""
