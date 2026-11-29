@@ -857,3 +857,46 @@ When code changes are permitted, add one shared observation-event validator disp
 Add a focused regression that appends a valid v2 observation, creates an ordinary memory proposal referencing it, and asserts deterministic evaluation reaches the expected outcome. Include a malformed/tampered v2 control case proving the v2 validator still rejects invalid content. Keep the separate decision-history and _apply_decision() referenced-evidence integrity gap from §23.6 open until the shared historical evidence helper is implemented.
 
 No source/test change or test execution was performed. This is a source-level defect finding. Do not mark the proposed regression as passing. The Billing/Actions gate remains in force.
+
+
+## 26. Cross-episode reviewer input still exposes stable internal identifiers — 2026-11-29
+
+### 26.1 Confirmed projection behavior
+
+The cross-episode review pipeline has useful safeguards: it re-resolves accepted claim lineage in a historical snapshot, checks quote locators against immutable source content, bounds source sizes, excludes account_ref, and gives the provider no CSD mutation handle. However, its reviewer DTO is not yet a complete de-identified projection.
+
+In core/csd/cross_episode_review.py:
+
+- _build_review_snapshot() includes proposal_id, proposal_event_id and proposal_sequence in the provider's review_input.
+- It passes each complete resolved item["claim"] mapping into supporting_references / counter_evidence_references. resolve_accepted_claim_reference() returns the persisted claim object, which contains claim_id and evidence entries carrying durable event_id values.
+- _source_evidence() includes durable event_id, event_type, sequence, occurred_at and source in each source record.
+- Its v2 provenance allowlist still includes observation_id, adapter_id, external_ref, source_ref, source_artifact_ref and content_digest, among other fields. These values can be stable, linkable resource/record identifiers even though account_ref itself is omitted.
+- evidence_spans also includes evidence_event_id, another durable event identifier.
+- The model-selected support/counter reference keys (support-01 / counter_evidence-01) are local aliases, but the rest of the DTO still carries persistent identifiers.
+
+The current test test_review_input_excludes_opaque_account_identity only asserts that the literal account_ref field name is absent. It does not assert absence of event IDs, observation IDs, claim IDs, proposal IDs, external/source/artifact references, adapter identity or content digests.
+
+### 26.2 Why the existing account exclusion is insufficient
+
+The provider receives stable identifiers that can correlate the same CSD records across separate review calls or expose internal storage lineage to an external model endpoint. A resource URL or external_ref may itself embed a platform message/post ID or user-related token. A content digest can also become a stable cross-call correlator.
+
+This does not mean the reviewer has direct CSD access: the provider protocol still receives a bounded mapping and no store/action capability. The finding is narrower and concrete: the data projection itself discloses more persistent identity/lineage metadata than the reviewer needs to judge claim support.
+
+The current contract text in §3.7 says opaque account identity references are excluded. That statement is literally true for account_ref, but it must not be read as a guarantee that all stable identifiers are absent. This section narrows/corrects that assurance.
+
+### 26.3 Required reviewer DTO boundary
+
+Before any external reviewer is used with real user data:
+
+1. Build a dedicated reviewer-only claim DTO from an explicit field allowlist. Do not pass the complete persisted claim mapping.
+2. Replace proposal, claim, source-event, observation and evidence-span IDs with aliases scoped to the exact proposal snapshot. The provider needs stable references within one review input, not durable CSD identifiers.
+3. Keep the alias-to-canonical-ID map only in the trusted host's in-memory snapshot. Never place that map in the prompt, provider response, durable review payload, logs or model-visible diagnostics.
+4. Remove external_ref, source_ref, source_artifact_ref, observation_id, adapter-specific record IDs and content_digest unless a separately justified, non-identifying semantic field is required. A regex or "opaque-looking" string is not proof of safe identity handling.
+5. Preserve only the source semantics needed for review (for example modality, bounded content, quote span, and carefully selected coarse provenance). If chronology matters, prefer relative ordering or coarse time information over durable sequence IDs and exact timestamps.
+6. Recompute the same reviewer DTO and digest deterministically at the same historical proposal boundary, while preventing aliases from becoming persistent cross-proposal identifiers.
+
+### 26.4 Regression requirements
+
+Add tests that serialize the complete provider input and assert it contains none of the durable IDs or identity-bearing reference values listed above, including nested claim evidence. Assert that every claim/source relationship remains resolvable through the in-memory alias map and that the provider can select only aliases from the current snapshot. Include two different proposal snapshots sharing one source event to verify the provider-visible aliases do not create a durable cross-proposal join key.
+
+No source/test changes or test execution were performed. This is a confirmed source-level projection gap; the existing account_ref-only test is insufficient evidence of full de-identification. Keep it open alongside the CSD v2 validator dispatch and Host-attestation gaps.
