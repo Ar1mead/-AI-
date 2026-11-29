@@ -2815,3 +2815,14 @@ The dirty state is therefore explained by five add/add paths with different blob
 - WorkerHost only returns v1/v2 ObservationResult plus worker metadata; it does not sign, pseudonymize, generate host nonce or append to CSD. The local QQ journal HMAC is separate and not integrated.
 - Clarified that core/csd/store.py is the older generic persistence spike; Stage 1A's typed cognitive event store is core/csd/cognitive.py. Do not route v3 around the typed store through the generic API.
 - Added design §20 with required shared pure verifier, verification order for append/duplicate/direct-read/Recovery, nonce/idempotency rules and path matrix. Static only: no source/test edits or test execution.
+
+
+## Key custody and module-boundary decision — 2026-11-29
+
+- Chose asymmetric Host-to-CSD attestation as the protocol direction: Host-only Ed25519 private signing key; CSD receives only a pinned public-key verification registry. HMAC cannot provide this verify-only boundary because the verifier needs the same secret required to mint a MAC.
+- Identity pseudonymization remains independent HMAC-SHA-256 using a separate random secret, purpose/platform domain separation and a pinned Stage 1A key version. Do not reuse QQ journal, platform bearer, identity or signing keys.
+- Defined ownership for IdentityKeyProvider, AttestationSigner, AttestationVerifier, HostObservationIngestor and CognitiveMemoryStore. Added typed trust-transition DTO inventory and explicit prohibited fields at each boundary.
+- Key lifecycle: no silent key generation/rotation; identity key pinned until explicit pseudonym migration; historical attestation public keys retained for every durable event; missing keys fail closed. Public-key trust registry must be anchored outside mutable SQLite so a DB editor cannot replace event and verification key together.
+- Windows 11 production secret custody remains unimplemented: evaluate DPAPI/Credential Manager + restrictive ACL and a user-controlled encrypted recovery export. Database + key registry must be backed up as one set; use SQLite online backup/checkpoint rather than copying only the main DB while WAL may be active.
+- Repository currently has no crypto dependency manifest and workflow installs no crypto package. Ed25519 implementation selection/pinning and Ubuntu/Windows CI dependency setup are explicit gates; do not write a homemade primitive or fallback to HMAC.
+- Added design §21. Static/design only: no source/test changes or execution. Billing/Hosted Runner gate remains in force.
