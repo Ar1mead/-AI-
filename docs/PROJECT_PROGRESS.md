@@ -2916,3 +2916,24 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Sequential Recovery validates observation events when replaying them, but that does not replace one shared decision-boundary evidence contract for direct decision reads and alternate projection entrypoints.
 - Required helper: resolve evidence at the decision historical prefix; check chronology; integrity-read every existing reference; event-type-aware v1/v2 schema validation; preserve missing evidence only for needs_more_evidence/rejected; corrupt existing evidence must fail closed. Use the same helper from history validation and _apply_decision().
 - No source/test changes and no tests run. Static review only; normal Recovery is not claimed to accept corrupt observation history.
+
+
+## 2026-11-29 — latest consolidated audit checkpoint
+
+This section supersedes earlier next-step wording in this file where it conflicts with the findings below.
+
+### Confirmed findings now documented in design §24–§27
+
+1. **DSH / SurfCore production composition:** inspected SurfCore v0.8.8 (0deb8261afe4c31b3127759ee4de36a1439cf422) and DSH dsh-v0.2.2-rc.3 (38a6a5c965aa99ab525161efb7cc5cf1fe62fced). SurfCore spawns a QQ bridge child, but does not wire QQBOT's WorkerHost / concrete WorkerExecutor / Windows AppContainer / Host-attested CSD ingress. Enabled extensions execute in-process as trusted host code. Bilibili scheduler defaults its session sandbox setting to danger-full-access unless local config overrides it; effective local value remains unknown.
+2. **Ordinary proposal v2 validator defect:** ordinary proposal evaluation permits v1 and v2 observation event types but unconditionally invokes the v1-only observation validator. Valid v2 evidence can therefore fail during evaluation. Existing tests do not cover ordinary proposal + v2 evidence.
+3. **Reviewer DTO identifier exposure:** cross-episode reviewer input excludes account_ref but still includes durable proposal/claim/event/observation IDs, external/source/artifact references and content digests; complete persisted claim objects are passed through. Existing test checks only account_ref.
+4. **Decision evidence validation gap:** _validate_decision_event_history() and _apply_decision() check referenced evidence sequence/type but do not independently integrity-read each existing referenced observation at those decision boundaries. Sequential Recovery does validate observations during their own replay; do not claim otherwise.
+
+### Work performed and verification status
+
+- Updated the design document through §27, and updated this progress record and docs/HANDOFF_CURRENT.md.
+- No source or test files changed. No tests executed. These are static source-audit findings, not runtime reproductions or passing regressions.
+- Most recent Actions run remains #825, success on historical head bf1d1010e3352a8dcecefd34e474523aab78cb2f; it does not verify the current branch head or these findings.
+- Billing / included Actions quota is still not independently verified through the GitHub repository interface. Maintain the existing gate: no manual dispatch/rerun and no source/test changes that could trigger Actions until the owner confirms quota/billing status.
+- Windows SQLite SQLITE_READONLY remains unresolved; do not change WAL, synchronous, locking or retry semantics without exact diagnostics.
+- Keep PR #1 Open / Draft / Unmerged, base main; do not merge, close, mark Ready, change base, rebase, force-push, rewrite history or sync fork.
