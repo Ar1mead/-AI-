@@ -2103,3 +2103,17 @@ A focused static pass inspected core/csd/cognitive.py and the relevant tests. It
 - This is a confirmed static dispatch defect; no test was run or runtime reproduction claimed. Future fix: a shared event-type-aware v1/v2 validator dispatcher and focused positive/negative ordinary-proposal v2 regression tests.
 
 Immediate next step: inspect the other previously identified CSD integrity gaps (decision-history and _apply_decision() referenced evidence semantic validation; reviewer snapshot-local aliases/allowlist). Do not edit source/test paths or trigger Actions until the Billing/runner gate is rechecked. Keep PR #1 Open / Draft / Unmerged, base main.
+
+
+## 2026-11-29 follow-on — reviewer DTO persistent-identifier leakage
+
+A focused audit of core/csd/cross_episode_review.py, core/csd/accepted_claim_references.py and tests/test_csd_cross_episode_review.py found that the existing reviewer input is only partially minimized:
+
+- The pipeline excludes account_ref, but it passes proposal_id/proposal_event_id, full persisted claim objects (including claim_id and nested evidence event_id), source event_id, evidence_event_id, observation_id, adapter_id, external_ref, source_ref, source_artifact_ref and content_digest to the provider.
+- Stable support/counter reference keys exist, but they do not replace the persistent identifiers elsewhere in review_input.
+- The existing test only asserts account_ref is absent. It does not inspect the other persistent identifiers or nested evidence objects.
+- This is a model-input privacy/linkability gap. It does not grant the provider direct CSD mutation or action capability; it discloses persistent identifiers in the data projection.
+
+Next code design should create a reviewer-only allowlisted DTO and snapshot-scoped aliases for proposal/claim/source/evidence references. The alias-to-canonical map must remain Host-local and must not enter provider input, provider output, durable review payloads or logs. The rebuilt DTO must remain deterministic at the same historical boundary so digest validation/recovery can reproduce it without exposing persistent IDs.
+
+No source/test changes or tests were run. Continue static review of decision-history evidence validation and the actual CSD append/replay boundaries. Billing/Actions gate remains unchanged.
