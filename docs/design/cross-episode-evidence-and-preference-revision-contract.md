@@ -1585,3 +1585,25 @@ Do not persist canonical IDs, stable cross-call digests, or alias maps in review
 - Re-run event-local validation and Recovery tests without persisting or reconstructing a model-visible canonical map.
 
 **Status:** source-level gap confirmed; no implementation or tests changed or executed. This section refines but does not replace §3.36. The Actions/Billing gate remains mandatory.
+
+
+## Evidence resolver implementation detail — 2026-11-29
+
+A deeper call-chain inspection refines the §3.37 work item:
+
+- _validate_existing_evidence_history(db, ...) uses its supplied db for the existence/sequence query, but calls self.get_event(event_id) without passing or asserting that connection. get_event() always reads through self._db. All currently inspected call sites appear to pass the store's own connection, so this is not evidence of a present cross-connection failure; it is an unenforced invariant. The shared resolver must require db is self._db and db.in_transaction (or be redesigned to accept/use the connection explicitly) before relying on one SQLite snapshot.
+- The helper currently integrity-reads only rows whose event type is Observation v1/v2. Existing wrong-type rows are chronology-checked but skipped by get_event(). The normal evaluate_proposal() path later calls get_event() for every referenced ID and classifies wrong-type records as rejected; however, decision-history and _apply_decision() paths only inspect existence/type/sequence. The common resolver should integrity-read every existing row first, then classify its type, so a corrupt wrong-type row cannot be confused with a clean but disallowed event.
+- get_event() already dispatches Observation v1 and v2 through _validate_event_local_shape(). The ordinary proposal evaluator's additional unconditional _validate_observation() call is v1-only and redundant; remove it after the resolver owns the dispatch.
+- Keep the distinction between live evaluation and replay clear: sequential Recovery validates each earlier event at its own event-local boundary. The gap is duplicated/inconsistent reference validation at the proposal/decision boundaries, not a claim that Recovery never validates observations.
+
+Focused regression matrix for the eventual implementation:
+1. Valid v1 evidence continues to evaluate normally.
+2. Valid v2 evidence is integrity-validated once through the v2 dispatcher and is not rejected by a v1-only second pass.
+3. Missing references retain outcome-specific semantics.
+4. Existing clean wrong-type evidence is classified as wrong-type (not missing); rejected outcomes preserve existing policy.
+5. Existing corrupt wrong-type evidence fails closed as corruption.
+6. Existing corrupt v1/v2 evidence fails closed at proposal and decision boundaries.
+7. A future-sequence reference is rejected before it can support a decision.
+8. The helper rejects a foreign or non-transactional connection, proving the same-snapshot invariant.
+
+**Status:** static call-chain finding only. No code or tests changed or executed. This addendum refines §3.37 and does not authorize bypassing the Actions/Billing gate.
