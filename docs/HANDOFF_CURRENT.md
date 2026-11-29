@@ -1849,3 +1849,10 @@ No runtime/test/workflow changes; no tests run. The 2026-12-02 Billing/hosted-ru
 - Stage 1A v3 host attestation remains design-only; no runtime implementation or tests exist.
 - Windows SQLite `SQLITE_READONLY` remains independent and unresolved. Require exact traceback, SQLite error code/name, database and sidecar paths plus permission/readonly metadata before touching WAL, `synchronous=FULL`, locks, retries or sidecar handling.
 - Do not mark static review as runtime verification. Do not merge, close, mark PR ready, change base, rebase, force-push or rewrite history.
+
+
+## Final documentation tip — 2026-11-29
+
+- Progress ledger synchronization commit: `75cf8c4fddfd1fb4d60dd4b2c5b3a5eb6335ea41`.
+- The immediately following handoff synchronization commit is the final feature-branch tip for this window; re-fetch the live branch and PR before the next work unit.
+- Both writes explicitly targeted `feature/csd-cognitive-memory-slice`. No source, test or workflow file was modified.
