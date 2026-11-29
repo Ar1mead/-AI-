@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import unittest
 
 from qqbot_host.windows_service import (
@@ -246,6 +247,49 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
             self.assertEqual(woke, [True])
 
         run_windows_service("QQBOTHost", body, api=api)
+
+    def test_woken_body_waits_for_stop_callback_state_publication(self):
+        api = FakeApi()
+        body_returned = threading.Event()
+        callback_threads = []
+
+        class PausingSignal:
+            def set(self):
+                api.signal.set()
+                if not body_returned.wait(2):
+                    raise AssertionError("service body was not woken")
+                # Keep the callback inside the lifecycle lock briefly after
+                # waking the body. The body must not inspect stop_requested
+                # until this callback has published the STOP transition.
+                time.sleep(0.05)
+
+            def wait(self, timeout=None):
+                return api.signal.wait(timeout)
+
+        api.create_stop_signal = lambda: PausingSignal()
+
+        def body(signal, mark_running):
+            mark_running()
+            callback = threading.Thread(
+                target=lambda: api.handler(SERVICE_CONTROL_STOP, 0, None, None)
+            )
+            callback_threads.append(callback)
+            callback.start()
+            self.assertTrue(signal.wait(2))
+            body_returned.set()
+
+        self.assertEqual(run_windows_service("QQBOTHost", body, api=api), 0)
+        callback_threads[0].join(2)
+        self.assertFalse(callback_threads[0].is_alive())
+        self.assertEqual(
+            [item[0] for item in api.statuses],
+            [
+                SERVICE_START_PENDING,
+                SERVICE_RUNNING,
+                SERVICE_STOP_PENDING,
+                SERVICE_STOPPED,
+            ],
+        )
 
     def test_dispatcher_failure_is_propagated(self):
         api = FakeApi()
