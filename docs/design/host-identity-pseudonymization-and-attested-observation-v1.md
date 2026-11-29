@@ -380,3 +380,34 @@ A follow-up scan traced the concrete consumers in `core/csd/cognitive.py` and `c
 - Run a static audit/test asserting all observation evidence consumers route through the shared dispatcher. This should fail when a future consumer adds a v3 event-type check but omits attestation verification.
 
 No runtime code or tests were changed in this audit. These are implementation requirements, not passing test results.
+
+
+## 16. Existing DTO/worker bounds audit — 2026-11-29
+
+A static read of `adapters/contracts/observation.py`, `adapters/worker_protocol.py`, `adapters/worker_host.py`, `adapters/csd_mapping.py`, and `adapters/platforms/surfcore/mapping.py` identified the current bounds and several pass-through boundaries. This section records existing behavior; it does not adopt these values as the v3 contract.
+
+### 16.1 Existing limits (not v3 identity-reference limits)
+
+- Worker protocol v4 caps a complete JSON message at 1 MiB and request input bytes at 512 KiB.
+- Request/response IDs and adapter labels use a default maximum of 128 **characters**; target references use 512 characters; modality strings use 64 characters; modality count is at most 16.
+- A worker response carries at most 128 evidence items and 64 warnings; each warning is bounded to 1,024 characters; error_code is bounded to 128 characters.
+- Result metadata allows at most 16 scalar entries; keys are at most 64 characters; string values are at most 1,024 characters; integer values use signed 64-bit bounds.
+- SurfCore mapping caps normalized content at 256,000 characters and a QQ batch at 500 records.
+- These are existing transport/mapping limits, generally expressed in characters for strings. They are **not** UTF-8 byte limits for account/actor/resource/URI references and must not be reused as the v3 pseudonymization contract. The v3 contract still needs separately justified per-purpose byte bounds, exact UTF-8 validation, and explicit event-envelope/content/coverage limits. Do not invent those values.
+
+### 16.2 Current pass-through risks to close at the v3 host boundary
+
+- `response_to_observation_result()` copies `WorkerResponse.warnings` into `ObservationResult.warnings` unchanged. The protocol only bounds their count/length; it does not prove that warning text is free of account IDs, URI locators, request refs or echoed worker input.
+- `WorkerHost.observe_with_metadata()` returns `response.result_metadata` through `WorkerHostResult` unchanged. Scalar type/size validation is not a privacy allowlist.
+- `ObservationCoverage.notes` are free-form non-empty strings; they are not a safe metadata vocabulary merely because the containing JSON message is bounded.
+- Current `ObservationEvidence` validates reference strings as non-empty but does not impose per-field maximum lengths or reject all control characters. The worker protocol bounds some transport identifiers, but not every evidence reference field by purpose.
+- Current `WorkerHost` binds response request_id and adapter identity/version to the request, then checks evidence platform/target. This is transport correlation, not host attestation. The request_id is caller-originated and must never be treated as the v3 host nonce or proof.
+- The worker must receive raw target/resource references transiently when required to perform a platform read. That does not authorize copying them to model context, durable event metadata, logs, telemetry, diagnostics or free-form errors.
+
+### 16.3 Required typed-contract and test follow-up
+
+- Define separate v3 types for raw host-ingestion input, pseudonymized observation payload and signed attestation envelope. Keep legacy `ObservationRequest`, `ObservationEvidence`, and worker protocol v4 semantics unchanged.
+- For each structured reference field, record the maximum in UTF-8 bytes (not Python character count), purpose, platform applicability, validation owner, transformation timing, and whether the field may appear in CSD or reviewer context. Select limits only after examining upstream platform/worker constraints and host configuration.
+- Replace free-form worker warning/error forwarding on the v3 ingestion path with host-authored allowlisted codes; do not retain unknown worker strings. Result metadata and coverage notes must either be excluded from the v3 durable/reviewer projection or mapped through an explicit host-approved schema.
+- Add tests with distinctive raw sentinel strings in request IDs, target refs, evidence refs, warnings, error details, result metadata and coverage notes. Assert that none appear in v3 event envelope/payload, reviewer input, logs, telemetry or diagnostics; assert that the expected host-authored error code remains.
+- These findings are static. No runtime or test changes were made, and no test was run.
