@@ -2713,3 +2713,13 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Split the previously ambiguous key-provider sketch into narrow identity and attestation capabilities, specified versioned domain-separated HMAC key derivation, independent key IDs/versions, exact historical-key verification, constant-time MAC comparison, canonicalization/envelope versioning and backup/restore consequences.
 - Clarified that the host selects manifest identity/version/platform/capability, not worker-returned labels; legacy DTO/v2 semantics remain unchanged; raw object deletion is not secure memory erasure.
 - This is documentation/design refinement only. No runtime source, tests or workflow changed; no test was run and no new test is claimed passed. CI/billing gate (around 2026-12-02) remains in force. Windows SQLite SQLITE_READONLY remains separate and unresolved.
+
+
+## CSD v3 attestation integration review — 2026-11-29
+
+- Followed the live CSD append transaction, duplicate acknowledgement, direct event read and Recovery loop. Found an important implementation asymmetry: direct reads and duplicate acknowledgement use `_validate_event_local_shape`, while Recovery independently calls `_validate_event` before projection replay.
+- Added design section 13 requiring one version-specific v3 attestation validator to be invoked from host append, local event validation (read/duplicate), and Recovery's per-event loop. Ordinary payload/event SHA-256 digests and durable source strings are not host proof.
+- Explicitly prohibited treating `internal=True` as sufficient v3 authority. Public `submit_event` must reject v3; host-only capability + injected verifier must authorize the host append path, with MAC verification inside the write transaction.
+- Added transaction-level nonce uniqueness rules: exact same signed envelope retry may be idempotent; a different event may not reuse the nonce. Enforce under the write transaction or a unique durable ledger and re-check from authoritative event history during Recovery.
+- Added additive schema migration constraints: preserve schema v6 and all legacy v1/v2 history unchanged; no relabeling or re-signing legacy records; no external/model/signer execution during Recovery.
+- This is static design/documentation only. No source, tests or workflow changed; no tests ran. Billing/runner gate remains in force; Windows SQLite SQLITE_READONLY is still a separate unresolved local report.
