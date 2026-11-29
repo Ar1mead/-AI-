@@ -3193,3 +3193,15 @@ Do not expand into a generic RPC framework. Do not connect a remote reviewer pro
 - Named pipe must use explicit DACL, local-only restriction, PID/token/session/process validation; check impersonation result and fail closed. A caller SID alone does not prove DSH identity.
 - Next code slice is limited to SCM lifecycle shell (service dispatcher, control handler, status transitions, bounded graceful stop, failure mapping and native handle cleanup) plus deterministic fake-API tests. No DB, keys, Worker or IPC yet.
 - This is a documentation/source research decision only. No Windows service or ACL behavior was executed, no new test/Actions run was triggered.
+
+
+## Minimal Windows SCM lifecycle shell — 2026-11-29
+
+- Added the `qqbot_host` package namespace and included it in `pyproject.toml` package discovery.
+- Added `qqbot_host/windows_service.py`: direct stdlib `ctypes` bindings for `StartServiceCtrlDispatcherW`, `RegisterServiceCtrlHandlerExW`, `SetServiceStatus`, a manual-reset stop event and native handle cleanup. The service body must initialize resources, call `mark_running` only after readiness, then observe the stop signal and close its own resources.
+- Added `tests/test_windows_service.py` with six fake-SCM lifecycle cases covering state order, stop handling, interrogate, invalid controls/inputs, premature return and service-body exceptions.
+- A temporary local harness mirroring the committed lifecycle logic passed six tests under Python 3.13.5. The committed repository test module was not run against a full checkout in this environment. No actual Windows SCM, native callback ABI, service account, service SID, profile, ACL, DPAPI, or service install/start/stop/restart was tested.
+- The 20-second STOP_PENDING wait hint is a status hint, not an enforced timeout. A future Host composition must enforce bounded resource shutdown and publish checkpoints if shutdown can exceed the hint.
+- No CSD database is opened; no Worker is launched; no identity/signing keys are provisioned; no Named Pipe is created; no production service installer or CLI exists. The module is a lifecycle shell, not a running Host.
+- CI/workflow paths were not changed and no hosted Actions run was triggered. The new source/test paths are not yet included in the existing workflow path filters; do not treat the new tests as CI-verified.
+- Next: review the SCM binding and failure paths, run the committed tests in a real checkout under Python 3.12, then add the Windows integration workflow only when runner/billing constraints are cleared. After that, test on Windows 11 with the dedicated virtual service account and service-specific ACLs before adding DPAPI or CSD ownership.
