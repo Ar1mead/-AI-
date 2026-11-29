@@ -300,3 +300,47 @@ A second static pass followed the actual append, duplicate, direct-read and Reco
 - Direct reads of v3 must fail closed if the verifier or historical key is unavailable. Legacy v1/v2 direct reads must retain their existing behavior and must be explicitly classified as legacy/unattested, not upgraded by inference.
 
 **Static review result:** the existing code has a clean central append transaction and a shared local-shape path for reads/duplicates, but Recovery has a separate validation loop. The implementation must explicitly wire the same v3 verifier into all three locations. No source code or tests were changed in this review.
+
+
+## 14. Observation-family consumer audit — 2026-11-29
+
+A full occurrence scan of `OBSERVATION_EVENT` / `OBSERVATION_EVENT_V2` in `core/csd/cognitive.py` found an additional pre-existing validator-dispatch defect relevant to the Stage 1A migration.
+
+### 14.1 Confirmed v2 dispatch inconsistency
+
+In the ordinary (non-grounded) proposal decision path, the code first permits both v1 and v2 observation event types, but then unconditionally calls the v1-only `_validate_observation(evidence_record["payload"])`. That v1 validator requires an exact six-field payload and rejects the provenance-complete v2 payload. This is inconsistent with the event-type allowlist and the v2 support elsewhere.
+
+This appears to be a latent decision-path defect, not a Stage 1A regression. It must be fixed with a focused regression test before or alongside v3 integration:
+- create a valid v2 observation;
+- create an ordinary proposal referencing that observation;
+- run the deterministic decision path;
+- verify the v2 evidence is validated by the v2 validator and the expected decision is recorded;
+- retain a negative test for unsupported event families.
+
+Do not simply loosen the v1 validator to accept v2 fields. Keep strict version-specific validation.
+
+### 14.2 Use one version-aware observation evidence dispatcher
+
+Stage 1A should introduce one internal helper conceptually equivalent to `validate_observation_evidence_event(event, verification_context)`, with explicit branches:
+- v1: legacy shape validator; classify as legacy/unattested;
+- v2: legacy provenance validator; classify as legacy/unattested;
+- v3: strict schema + pseudonym-purpose/key-version checks + host MAC verification; classify as host-attested.
+
+Use the dispatcher consistently wherever code consumes an observation as evidence, not merely in the event-type allowlists. At minimum audit:
+- existing evidence-history validation (currently checks v1/v2 then calls `get_event`);
+- decision evidence-history validation and ordinary proposal evaluation;
+- grounded claim evaluation;
+- candidate evaluation and all evidence projection/replay consumers;
+- direct event reads, duplicate acknowledgement and Recovery;
+- projection application and Recovery's known-event-family allowlist.
+
+For each consumer, distinguish "is an observation event" from "is a cryptographically verified observation event". An event-type match alone must never authorize evidence use. The helper must preserve v1/v2 compatibility while ensuring v3 always passes the attestation verifier.
+
+### 14.3 Acceptance criteria added
+
+- Add a v2 ordinary-proposal regression test proving the current inconsistent dispatch is corrected.
+- Add v3 evidence tests across both ordinary and grounded proposal paths; no unverified v3 observation may be used to accept a memory candidate.
+- Add tests that v1/v2 remain readable and explicitly legacy/unattested, while v3 missing verifier/key fails closed.
+- Add a static or focused test ensuring every evidence consumer uses the version-aware dispatcher rather than hand-written v1/v2 type checks followed by a single-version validator.
+
+No source or test was changed in this audit. This is a code finding and test requirement only; do not claim the regression is fixed until implemented and executed.
