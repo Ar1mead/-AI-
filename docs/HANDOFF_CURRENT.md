@@ -1906,3 +1906,11 @@ Exact ordinary v2 proposal and decision-history tamper fixture details are now i
 - Identity key version remains pinned in Stage 1A; no silent key regeneration/rotation. Historical attestation public keys stay available for all durable events. Missing key fails closed. Public-key trust registry must be anchored outside SQLite.
 - Windows 11 key custody (DPAPI/Credential Manager, ACL and encrypted recovery export), cryptographic library/dependency pinning, canonical signature encoding, and upstream-derived byte limits remain unresolved implementation gates.
 - No code/tests changed or executed. Do not push runtime/test changes or dispatch Actions until the planned Billing/Hosted Runner gate is cleared.
+
+
+## Windows worker/key-isolation audit — next verification
+
+- Design §22 records that the current Windows worker code has an explicit environment allowlist, suspended-first process launch with Job assignment, explicit inherited stdio handles, AppContainer controls and a fixed worker dispatch table.
+- Keep identity HMAC secrets and Ed25519 private keys exclusively in the trusted host. Worker receives only minimum bounded read requests; raw target refs may cross the pipe when needed, but never key bytes, CSD path/handles, signer capability or key-provider path.
+- Do not overclaim: WorkerHost uses an injected executor and does not create a sandbox itself. The existence of Windows process components/tests does not prove production DSH/SurfCore wiring. Verify the actual executor assembly, token/ACL/handles and launch environment end to end before production use.
+- No source/test changes or tests executed.
