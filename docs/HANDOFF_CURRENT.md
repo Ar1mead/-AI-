@@ -2242,3 +2242,15 @@ Continue with the QQBOT internal correctness audit, not another round of generic
 - Re-read the four required project/design documents and re-fetched current branch/PR/Actions state.
 - Re-inspected the relevant source paths at live HEAD.
 - No source/test changes, no local test execution, no Actions dispatch/rerun, and no Billing/payment changes. This handoff refresh itself is documentation-only.
+
+
+## Follow-up source-path precision — existing partial evidence helper
+
+A deeper current-HEAD inspection refined the implementation plan:
+
+- `_validate_existing_evidence_history()` already exists and is called from ordinary and grounded proposal event-local validation. It checks that present evidence precedes the proposal and calls `get_event()` for v1/v2 observations. It currently skips existing wrong-type records and returns no structured result; it is not yet the shared decision-boundary resolver.
+- `get_event()` already performs payload existence/type checks, payload digest verification, JSON object validation, canonical serialization verification, event-envelope digest verification, and event-local schema validation through `_validate_event_local_shape()`.
+- `get_event()` reuses the active CSD SQLite transaction when one exists. For a wrong-type reference, the future resolver can call `get_event(event_id, _validate_decision_context=False)` within the caller's transaction: this suppresses recursive decision-history validation but retains envelope and event-local validation. The resolver must still enforce the caller's historical sequence boundary itself.
+- `evaluate_proposal()` currently calls `get_event()` first, which already dispatches v2 to the v2 event-local validator, then incorrectly invokes the v1-only validator again. The shared resolver should eliminate this redundant second validation and centralize classification/dispatch.
+- Do not duplicate low-level digest/canonicalization code. Extend the existing helper/read path, and verify that the passed transaction connection is the store's active connection before relying on the same-snapshot guarantee.
+
