@@ -25,8 +25,11 @@ class FakeSignal:
         self.closed = False
         self.set_calls = 0
         self.close_error = close_error
+        self.set_error = None
     def set(self):
         self.set_calls += 1
+        if self.set_error is not None:
+            raise self.set_error
         self.event.set()
     def wait(self, timeout=None):
         return self.event.wait(timeout)
@@ -241,6 +244,19 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
             run_windows_service("QQBOTHost", lambda signal, mark_running: None, api=api)
         self.assertIsInstance(caught.exception.__cause__, OSError)
         self.assertIn("CloseHandle failed", str(caught.exception.__cause__))
+
+    def test_stop_signal_failure_returns_control_error_and_fails_closed(self):
+        api = FakeApi()
+        api.signal.set_error = OSError("SetEvent failed")
+        def body(signal, mark_running):
+            mark_running()
+            self.assertEqual(
+                api.handler(SERVICE_CONTROL_STOP, 0, None, None), ERROR_GEN_FAILURE
+            )
+        with self.assertRaises(WindowsServiceError):
+            run_windows_service("QQBOTHost", body, api=api)
+        self.assertEqual(api.statuses[-1][0], SERVICE_STOPPED)
+        self.assertNotEqual(api.statuses[-1][2], 0)
 
     def test_stop_pending_publish_failure_reports_service_failure(self):
         api = FakeApi()
