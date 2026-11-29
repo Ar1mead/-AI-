@@ -2977,3 +2977,51 @@ This section supersedes earlier next-step wording in this file where it conflict
 - Therefore the future shared resolver should **extend/reuse** this path rather than duplicate payload/envelope hashing. For every existing reference (including wrong-type events), call `get_event(event_id, _validate_decision_context=False)` inside the caller's active transaction; then classify its event type. Disabling only decision-context recursion still leaves envelope and event-local validation active. Confirm the supplied `db` is the store's active connection before relying on this behavior.
 - Current `evaluate_proposal()` calls `get_event()` first, so v2 already passes its event-local v2 validation; the subsequent unconditional v1 call is the redundant failing step. The shared resolver should remove this duplicate validator call and own the type dispatch exactly once.
 - This refinement narrows implementation scope: no new low-level event decoder/hash implementation is needed unless a transaction/connection invariant proves otherwise. Source/tests remain unchanged and unexecuted.
+
+
+## Host-only v3 attestation / trusted CSD write audit — 2026-11-29
+
+### Current implementation verified at HEAD 32eb65b
+Static source review covered WorkerHost, Worker protocol v4, observation contracts, SurfCore mapping, CSD mapping, worker entrypoint, Windows AppContainer/environment/process/pipe components and CSD event validation.
+
+Confirmed present:
+- Worker entrypoint uses a fixed dispatch table and host-selected dispatch key; no request-controlled module import or callable.
+- Windows environment is explicit/allowlisted; worker process is launched suspended and assigned to a Job Object before resume; AppContainer capability list is empty; pipe handles are explicitly split.
+- Worker response bytes are bounded and decoded with exact protocol/schema checks; response request_id and adapter ID/version are bound to the request.
+- Observation evidence is explicitly untrusted in the v2 contract.
+
+Confirmed gaps:
+- WorkerHost is only an injected-executor orchestration layer. It does not create the worker, own keys, pseudonymize, attest or append to CSD.
+- WorkerHost's protocol binding checks request_id + adapter_id/version. Platform and external_ref/target matching occur later in WorkerBackedObservationAdapter, not in WorkerHost. A future signer must not run until the trusted ingestor has independently enforced the full pinned manifest/platform/operation/target binding.
+- WorkerResponse contains worker-provided observation_id and provenance/reference fields. The SurfCore mapper derives observation_id with unkeyed SHA-256 over platform/account_ref/record_id. This is not a Host pseudonym.
+- `adapters/csd_mapping.py::observation_evidence_to_csd_event()` creates event_id/correlation_id from adapter_id + observation_id and copies raw account/context/actor/external/source/artifact references into the v2 payload.
+- `CognitiveMemoryStore.submit_event()` accepts the legacy v1/v2 public observation family. There is no v3 event type, Host signer, verifier/keyring, VerifiedAttestedObservation capability or dedicated Host append API. The v3 type remains rejected by the typed event allowlist.
+- `internal=True` is only an internal CSD decision-append control; it is not a Host identity proof and must not be reused as an attestation bypass.
+- WorkerHostResult exposes bounded worker result_metadata. It is not currently the CSD trust boundary and must not be used as an authoritative field source or persisted without a separate allowlist.
+- No production composition root in this repository wires WorkerHost, a concrete Windows executor, Host identity/key custody, signer, CSD verifier and v3 append together.
+
+### Critical trust-boundary decision
+Because DSH/SurfCore extensions are loaded in-process by the runtime, the Host signer and identity keys must not be placed inside a SurfCore extension or any process that loads third-party extension code. The production trust root must be a dedicated QQBOT Host process (or an equivalently isolated trusted service) that:
+1. owns the CSD database, key providers, signer and public-key trust anchor;
+2. accepts only a narrow, authenticated local IPC request from the DSH/SurfCore bridge;
+3. resolves adapter/platform/operation against a Host-owned allowlist rather than trusting caller manifests;
+4. launches the isolated Worker itself with the existing Windows AppContainer controls;
+5. validates the full Worker response and request/manifest/target binding;
+6. pseudonymizes raw references in Host memory, creates a Host nonce/event identity, signs the v3 envelope and alone invokes the CSD attested append API.
+
+DSH/SurfCore remains a platform bridge/caller. It receives neither CSD handles/paths nor identity/signing secrets, and it cannot select arbitrary adapter code, operation, dispatch key or capabilities. The local IPC peer authentication, message schema, ACL and replay policy are an explicit design gate before implementation; do not assume same-user named-pipe ACL alone proves which local process connected.
+
+### Trust semantics
+- Ed25519 signature means the trusted Host accepted and attested this exact normalized envelope. It does not prove the platform content is factually true, that the source account is authentic, or that the actor's claimed identity is correct.
+- Worker content, timestamps, roles, coverage and source-provided statements remain untrusted evidence even after Host attestation. The attestation authenticates the Host's processing/provenance boundary, not the truth of the content.
+- Legacy v1/v2 remain readable as explicitly unattested evidence under existing policy. They must never be silently upgraded to v3 or treated as identity-bound evidence.
+- Worker-supplied observation IDs, event IDs, nonce, key IDs, signatures, HMAC-looking values, source labels and result metadata are never authoritative. Host generates all event envelope identity and attestation fields.
+- Host must re-check exact platform and target binding before signing, even if a current adapter wrapper already performs a later check. No attestation may be minted from a partially validated WorkerHostResult.
+
+### Next implementation gates
+1. Finish the narrow local IPC/Host composition design and threat model.
+2. Pin the Ed25519 library and deterministic dependency installation; current workflow installs no crypto dependency.
+3. Select and test Windows OS-protected key custody and recovery/backup.
+4. Finalize the v3 DTO allowlist, canonical signing bytes, nonce ledger and transaction semantics from §20–21.
+5. Only after Actions Billing is owner-confirmed, implement Host key providers/verifier and dedicated CSD v3 append, then adversarial tests.
+No source/test changes or tests were performed in this audit.
