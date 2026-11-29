@@ -2392,3 +2392,47 @@ Next safe work:
 Until this is complete, do not connect a remote provider to the current cross-episode review pipeline. Keep this feature shadow-only and treat its privacy boundary as unresolved.
 
 Windows SQLite SQLITE_READONLY is still unresolved and separate. Do not change WAL, synchronous=FULL, lock, or retry behavior without the exact local traceback, SQLite error code/name, and DB/sidecar paths.
+
+
+## Handoff checkpoint — 2026-11-29 (after Run #828)
+
+Continue repository `Ar1mead/QQBOT` on branch `feature/csd-cognitive-memory-slice`.
+
+### Mandatory state to verify at the next window
+- Last verified source/test HEAD: `01963ced08ea5d3acb6396531889b16f691ca0f1`. This continuation will add a documentation-only commit, so fetch the actual branch HEAD before doing anything.
+- PR #1 was verified Open + Draft + Unmerged, base `main`, head matched branch HEAD, mergeable=false. Preserve these constraints: no merge, close, Ready conversion, base change, rebase, force-push, history rewrite, or sync-fork without explicit permission.
+- Latest relevant code CI is Run #828 (ID `46272538927`) on source/test commit `3b30c13f63673764c627a56741ddbe41fa0b2042`: Ubuntu and Windows both passed, 52 steps per job, 663 tests discovered per OS. Run #827 also passed 660 tests per OS. Run #826's test assertion failure and correction are documented in PROJECT_PROGRESS.
+- No source/test modifications occurred after the code commit tested by Run #828; the current continuation only updates docs.
+- Do not treat successful public hosted runner jobs as proof of owner-specific Billing allowance. Billing page and future nonstandard/paid runner costs remain unverified unless the user supplies current account evidence.
+
+### What is complete
+- Shared evidence resolver is implemented in `core/csd/cognitive.py`, with regression coverage for transaction/connection ownership, chronology, missing/wrong-type semantics, corrupt wrong-type evidence at decision boundaries, corrupt v1 observation at proposal/decision-history boundaries, valid ordinary v2 evidence, and corrupt v2 observation at proposal evaluation.
+- Run #828 passed the Ubuntu/Windows matrix with 663 discovered tests on each OS. Do not rerun merely for reassurance.
+- PR #1 remains a draft and must stay that way.
+
+### Next task — Host process and identity-key foundation
+The next unresolved high-risk item is Reviewer DTO privacy. Do not implement a superficial redaction or hash substitution. Current reviewer provider input exposes canonical proposal/event/claim/source identifiers, stable digests, sequence/timestamp/provenance metadata. The current durable review event also stores canonical proposal linkage and stable digests. The existing privacy test only checks for the literal `account_ref` string and is inadequate.
+
+The approved privacy design requires:
+- a dedicated QQBOT Host process/service independent of DSH/SurfCore extension processes;
+- Host-only CSD DB ownership and Host-only `IdentityKeyProvider` / key custody;
+- purpose-separated, versioned HMAC aliasing with explicit key ID/version and historical-key retention;
+- the same trusted alias reconstruction capability for live reviewer snapshots and Recovery;
+- per-snapshot aliases unlinkable across distinct proposals, including when both proposals cite the same source event;
+- a strict allowlisted provider DTO;
+- durable review-event redesign so provider-facing inputs/outputs, persisted events, logs and diagnostics do not leak canonical IDs, stable cross-call digests or alias maps.
+
+Before implementation, perform a bounded audit of actual executable entrypoints, packaging/install layout, runtime process ownership, process launch/configuration, and Windows service/user-session options. The repository tree at the last verified source HEAD contains the Host identity design document but no IdentityKeyProvider/key-store/attestor source implementation. Use actual code evidence; do not assume a Host executable already exists.
+
+Then define and implement the smallest Host/key-custody foundation with focused tests. Do not build a generic RPC framework. Do not put keys in SurfCore or DSH plugin memory. Do not use plain SHA-256 or positional labels as pseudonyms. Do not connect a remote reviewer provider until the full privacy boundary is implemented and tested.
+
+### Separate unresolved issue
+Windows local SQLite `SQLITE_READONLY` remains unresolved. Do not modify WAL, `synchronous=FULL`, lock or retry behavior until the exact local traceback, SQLite error code/name, and DB/sidecar paths are available.
+
+### Required reading at start of next window
+1. `docs/PROJECT_PROGRESS.md`
+2. `docs/HANDOFF_CURRENT.md`
+3. `docs/design/host-identity-pseudonymization-and-attested-observation-v1.md`
+4. `docs/design/cross-episode-evidence-and-preference-revision-contract.md`
+
+After reading, verify live branch HEAD, PR #1 and latest Actions jobs. Never trust a prior SHA without checking GitHub.

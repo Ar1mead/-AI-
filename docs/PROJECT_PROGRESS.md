@@ -3128,3 +3128,34 @@ A deeper current-source review of core/csd/cross_episode_review.py and tests/tes
 The alias contract cannot safely be implemented as plain SHA-256 or as a simple field-name redaction. The Host identity design requires a Host-only IdentityKeyProvider, purpose-separated HMAC, explicit key ID/version and historical key retention. Current source tree has no IdentityKeyProvider implementation, no identity key custody, and no production Host composition root. The current review snapshot builder and Recovery validator also have no key-provider dependency. Placing a key inside the DSH/SurfCore extension process or current reviewer module would violate the Host-only key ownership decision; using an unkeyed hash or positional labels would violate the privacy contract.
 
 **Safe dependency order:** first implement the dedicated Host process and Host-only versioned identity/alias key provider according to the Host design; then inject the same historical-key lookup into reviewer snapshot reconstruction and Recovery; then replace the provider DTO with a strict allowlist and per-snapshot HMAC aliases; finally redesign durable review-event identity/binding and add recursive provider-input/output/event/log/diagnostic leak tests plus cross-proposal unlinkability and historical determinism tests. Until this boundary exists, do not connect a remote provider to the current cross-episode review path.
+
+
+## 2026-11-29 continuation checkpoint — documentation refresh
+
+### Verified repository and PR state
+- Verified branch: `feature/csd-cognitive-memory-slice`.
+- Source/test HEAD before this documentation-only checkpoint: `01963ced08ea5d3acb6396531889b16f691ca0f1`.
+- PR #1 head matched that HEAD. PR #1 remains `open`, `draft=true`, `merged=false`, base `main`, mergeable reported `false`.
+- No source or test changes were made after the tested source commit. This checkpoint changes documentation only.
+- Do not infer account-level Actions billing from successful workflow execution. The exact owner Billing page / remaining included usage was not independently readable in this continuation. Run #828 proves the hosted jobs ran; it does not prove any future private-runner or paid-runner allowance.
+
+### Latest actual CI evidence
+- Latest relevant source/test run remains Run #828, ID `46272538927`, testing source/test commit `3b30c13f63673764c627a56741ddbe41fa0b2042`.
+- Ubuntu job: success, 52 workflow steps, no failed steps, complete test discovery reported 663 tests.
+- Windows job: success, 52 workflow steps, no failed steps, complete test discovery reported 663 tests.
+- Run #827 (ID `46272175592`) also passed both platforms with 660 tests discovered per platform.
+- Run #826 failed because a regression test used `get_proposal()` as a postcondition after intentionally corrupting a referenced event. That read correctly surfaced the deliberately corrupted history. The test was corrected to inspect the rollback projection row and absence of the decision event. Run #827 then passed.
+- Run #828 added direct corrupt-observation regressions for v1 proposal evaluation, v1 decision-history validation, and v2 proposal evaluation, then passed on both platforms.
+- No workflow was manually dispatched or rerun in this continuation. The docs-only update below is not a new code/test verification.
+
+### Current technical completion and unresolved work
+1. **Shared CSD evidence resolver:** implemented and verified by Run #828 on Ubuntu and Windows. It enforces the active store connection and transaction, performs chronology and integrity reads in one SQLite snapshot, integrity-reads every extant evidence reference before type classification, preserves missing/clean wrong-type semantics, fails closed on corruption, and removes the redundant v1-only validation after the v1/v2 dispatcher.
+2. **Reviewer DTO privacy:** unresolved and unsafe for remote-provider use. Current provider input still exposes canonical proposal/event/claim/source identifiers and stable/provenance metadata; the existing privacy test is only a narrow literal-field assertion. Durable review events also retain canonical proposal linkage and stable digests.
+3. **Host identity/key custody prerequisite:** no source implementation or production Host composition root exists at this HEAD. A recursive repository-tree check found only the Host identity design document for identity-key/attestation-related paths; it did not find an IdentityKeyProvider/key-store/attestor implementation. Do not place keys in DSH/SurfCore extension processes, use unkeyed SHA-256 as an alias, or substitute positional labels.
+4. **Windows local SQLite `SQLITE_READONLY`:** unresolved. Do not change WAL, `synchronous=FULL`, locking, or retry semantics without exact traceback, SQLite error code/name, and DB plus sidecar paths.
+5. **Host/Worker trust boundary:** design exists, but there is no production end-to-end Host→Worker→pseudonymize→sign→CSD integration. Local IPC, consent/revocation, peer validation, and shutdown/replay behavior remain pre-implementation gates.
+
+### Recommended next work unit
+Do not start by editing Reviewer DTO fields. First perform a bounded source audit of executable entrypoints, packaging/install layout, runtime ownership, current process launch and configuration, and Windows service/user-session options. From that evidence, specify the smallest dedicated QQBOT Host process that can own the CSD database and Host-only key provider independently of DSH/SurfCore. Then implement only the minimal Host/key-custody foundation and its focused tests. Once that foundation exists, inject versioned, purpose-separated HMAC alias operations into live reviewer snapshot creation and Recovery; then implement the allowlisted DTO and durable review-event redesign with recursive privacy and unlinkability tests.
+
+Do not expand into a generic RPC framework. Do not connect a remote reviewer provider until canonical identifiers and stable cross-call correlators are excluded by construction and the privacy tests pass.
