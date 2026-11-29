@@ -4,13 +4,40 @@
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
 **最近代码提交：** `8fb307c09f49a420b652d07bfc0c4333175780b0`（改用 threading.Event 作为 SCM stop signal）  
+**本轮实时分支 HEAD：** `90efa8e71e33c5807060450cdd9e52163c49fd04`（包含本轮项目进度/交接文档同步）  
 **最近测试提交：** `b6407156779ad19b40993f561cbf5b7f2c54a030`（14 项 SCM fake-API 测试；尚未执行）  
 **最近历史 CI 基线：** Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042`（Ubuntu/Windows 均通过，各发现 663 项测试；不覆盖本轮 Host 代码）  
 **Run #828 验证的代码/CI head：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（完整矩阵通过；后续 `01963ced`、`6dc19ce` 为文档提交）  
-**分支同步说明：** Run #825 之后只有文档同步提交，未改源代码、测试或 workflow；下个窗口必须重新读取 GitHub 实时 HEAD。  
+**分支同步说明：** 当前 HEAD 已实时核实为 `90efa8e71e33c5807060450cdd9e52163c49fd04`；Run #828 只验证旧代码提交 `3b30c13f63673764c627a56741ddbe41fa0b2042`，不覆盖 SCM Host 代码。  
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
+
+## 1.8 实时仓库核查与测试执行环境阻塞 — 2026-11-29
+
+本轮先重新读取 GitHub 当前文件、分支、PR 和 Actions，再尝试取得完整 checkout 执行 SCM 测试。
+
+**实时状态：**
+- 分支 HEAD：90efa8e71e33c5807060450cdd9e52163c49fd04。
+- PR #1：Open / Draft / Unmerged，base=main，head 为当前活动分支，PR head SHA 与分支 HEAD 一致。没有改变 PR 状态或分支历史。
+- 当前源码 qqbot_host/windows_service.py 使用 threading.Event，无 Kernel32 原生 event handle API；tests/test_windows_service.py 共 14 个测试方法。
+- 最近 10 条 Actions runs 的最新记录为 #828；#828 在 Ubuntu/Windows 两个平台完整通过（包含全量 test discovery），但其 head 是旧提交 3b30c13f63673764c627a56741ddbe41fa0b2042，不包含当前 SCM Host 代码。当前 HEAD 没有对应的 Actions 运行记录。
+- workflow blob：1a0584c954132495266bb32f0d90609963dc1a05。当前 compileall 只编译 adapters core tests；path filters 未包含 qqbot_host/**、tests/test_windows_service.py、pyproject.toml；没有 SCM focused test step。
+
+**本轮测试尝试：**
+- 在执行容器中尝试浅克隆当前分支，因无法解析 github.com（DNS/network failure）而在 checkout 前失败。
+- 当前容器 Python 为 3.13.5，不是项目要求的 CPython 3.12。
+- 因此 14 项测试仍未执行；没有用单文件拼装、替代解释器或模拟测试冒充完整仓库 CPython 3.12 验证。
+- Run #828 的 jobs 明确显示 hosted runners 已分配且全部步骤成功，但那是旧提交。当前 Actions runner inventory 和 billing usage 未能通过现有只读 GitHub fetch 接口独立读取；不能推断当前额度已恢复。没有触发 workflow_dispatch、rerun 或付费用量。
+
+**下一步（按顺序）：**
+1. 获得真实 CPython 3.12 完整 checkout/执行环境；优先用户 Windows 11 本机，或在确认零费用的 runner 可用后再使用。
+2. 执行 python -m unittest discover -s tests -p test_windows_service.py -v，随后执行 python -m compileall -q qqbot_host tests，记录实际结果。
+3. 聚焦测试执行后，再将 qqbot_host 纳入 compileall、加入 tests/test_windows_service.py 测试步骤，并补齐 workflow path filters；触发 hosted CI 前先重新确认 Billing/runner，不启用付费额度。
+4. 在 Windows 11 验证 SCM callback ABI、SERVICE_STATUS layout、服务安装/启动/停止/重启、专用 virtual service account、service SID、ACL、DPAPI profile/key recovery。
+5. 之后才实现 production Host composition root 和 Host-only IdentityKeyProvider；Reviewer Provider 仍不得连接，直到 pseudonymization、DTO allowlist、durable event 和递归泄露测试全部通过。
+
+PR #1 继续保持 Open / Draft / Unmerged、base=main。禁止擅自 merge、close、Ready 转换、改 base、rebase、force-push 或重写历史。
 
 ## 1.7 SCM stop signal 改用 threading.Event — 2026-11-29
 
