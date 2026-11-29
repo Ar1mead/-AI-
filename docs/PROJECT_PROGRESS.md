@@ -1,3 +1,12 @@
+## SCM callback exception / terminal-status race hardening — 2026-11-29
+
+- A second static concurrency pass found that `handler()` previously appended callback exceptions after leaving the lifecycle lock. If `SERVICE_STOP_PENDING` publication failed after the stop signal woke the body, the body could enter finalization and read an empty `callback_errors` list before the callback recorded the failure. The finalizer also computed `failed` before acquiring the lock inside `publish()`.
+- Fixed by keeping the complete control-handler decision and callback exception recording under the lifecycle lock, and by reading `callback_errors` plus publishing `SERVICE_STOPPED` atomically under that same reentrant lock.
+- Added a concurrent regression that pauses a failing STOP_PENDING callback after the body wakes and returns, then checks that the terminal status remains service-specific failure.
+- Source commit: `989cf3eed7b4811eda78b84fd9df579afac94655`. Test commit: `efcb943c5a44b68833132592a438ed49babd156a`. Focused SCM suite now contains 16 test methods.
+- **Not executed:** the 16 tests have not run in CPython 3.12 or a complete repository checkout. This container only has Python 3.13.5 and no repo checkout; the earlier clone attempt failed at GitHub DNS resolution. No Windows native SCM test or Actions run was performed.
+- Host design §33.5 records the callback failure and terminal-status serialization contract. Production Host composition remains out of scope until CPython 3.12 tests and native Windows SCM gates are completed.
+
 ## SCM stop-callback/body-exit race hardening — 2026-11-29
 
 - Re-read the live PR and branch-linked files. PR #1 was Open, Draft, Unmerged, base `main`, head `feature/csd-cognitive-memory-slice`; its live head at the start of this work was `c95923799d54859f94502a1015db905959ba1415`. That commit changed only `docs/HANDOFF_CURRENT.md`; the progress and handoff text incorrectly still named `90efa8e71e33c5807060450cdd9e52163c49fd04` as current HEAD. This documentation drift is corrected in the current update. No PR state/base/history operation was performed.
@@ -50,7 +59,7 @@ The following records the previous audit snapshot at HEAD `90efa8e71e33c58070604
 > Repository: `Ar1mead/QQBOT`  
 > Last updated: 2026-11-29 (UTC+08:00)  
 > Active development branch: `feature/csd-cognitive-memory-slice`  
-> Latest code/test checkpoint: `75f1fd0e4bb9346373a96be2c0ff069ba45b23d0` (SCM stop-race fix + 15 focused tests; tests not yet executed; source fix `833d1727720ff9219cf284231afa380f667cd48e`)  
+> Latest code/test checkpoint: `efcb943c5a44b68833132592a438ed49babd156a` (SCM callback serialization hardening + 16 focused tests; tests not yet executed; source commits `833d1727720ff9219cf284231afa380f667cd48e`, `989cf3eed7b4811eda78b84fd9df579afac94655`)  
 > Latest verified full CI baseline: Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042` (Ubuntu and Windows full matrix passed, 663 tests discovered per OS). This predates the SCM Host shell; it does not verify current HEAD `90efa8e71e33c5807060450cdd9e52163c49fd04`.  
 > Live branch / PR #1 head: always fetch the current GitHub ref; this ledger records code checkpoints, not a substitute for live ref verification.  
 > Default branch: `main`  
