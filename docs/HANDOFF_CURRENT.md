@@ -1872,3 +1872,10 @@ No runtime/test/workflow changes; no tests run. The 2026-12-02 Billing/hosted-ru
 - Do not reuse the current v2 `_source_evidence` shape for v3. Design §17 now requires a separate v3 reviewer projection: snapshot-local source aliases, nested claim reconstruction from explicit allowlists, no durable CSD/event/proposal/claim identifiers or source URI locators, and complete serialized-provider-input sentinel tests.
 - Preserve v2 review-input contract/digests unchanged. Content remains untrusted and may itself contain personal data; structured-field pseudonymization is not content sanitization.
 - No runtime/test change or execution occurred. Continue static design/test preparation until the Billing/Runner gate.
+
+
+## Important correction for next window — decision validator naming
+
+The current source has `_validate_decision_event_history()` and `_apply_decision()`; it does **not** define `_validate_decision_event()`. Earlier handoff wording using the latter name was inaccurate. Direct `get_event(decision_id)` runs the history validator; projection replay invokes `_apply_decision`. Both need independent evidence payload revalidation.
+
+Exact ordinary v2 proposal and decision-history tamper fixture details are now in design §18. For the v2 corruption test, mutate a semantic invariant (e.g. `untrusted=false`) while recomputing ordinary payload/event hashes. Legacy v2 cannot detect a fully self-consistent malicious rewrite of all self-asserted digests because it has no host MAC. No code/tests changed or ran.
