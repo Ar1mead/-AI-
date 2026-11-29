@@ -3025,3 +3025,12 @@ DSH/SurfCore remains a platform bridge/caller. It receives neither CSD handles/p
 4. Finalize the v3 DTO allowlist, canonical signing bytes, nonce ledger and transaction semantics from §20–21.
 5. Only after Actions Billing is owner-confirmed, implement Host key providers/verifier and dedicated CSD v3 append, then adversarial tests.
 No source/test changes or tests were performed in this audit.
+
+
+### Local IPC follow-up design boundary
+- The dedicated QQBOT Host must treat the DSH/SurfCore bridge as an untrusted request source even when it runs under the same Windows user.
+- Expose only a bounded observation-request API with platform/target/modality scopes resolved against Host-owned policy. Do not expose generic commands, arbitrary URLs/fetch, filesystem paths, adapter manifests, dispatch keys, SQL/CSD queries, signer methods or side-effect capabilities.
+- Host creates internal request IDs and worker protocol identities; caller-supplied IDs are correlation hints only. Apply message-size, timeout, concurrency and per-scope rate limits.
+- Windows named-pipe ACL and remote-client rejection are necessary transport controls but do not identify a specific plugin inside the DSH process. Verify client PID/token/image identity where feasible, while retaining server-side scope authorization as the actual capability boundary. Do not place shared secrets in DSH environment variables.
+- A dedicated minimal bridge process may improve caller identity, but only after its binary integrity, launch chain and process identity can be verified. Do not assume SurfCore's current QQ bridge is suitable; it inherits the DSH environment and is not the QQBOT worker.
+- No local IPC server/client or authorization policy is implemented. Define platform-specific peer verification and scope consent before implementation; do not broaden this into a general RPC framework.
