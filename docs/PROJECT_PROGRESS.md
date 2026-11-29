@@ -1,3 +1,14 @@
+## Live repository and test-execution audit — 2026-11-29
+
+- Live branch feature/csd-cognitive-memory-slice was re-fetched: HEAD is 90efa8e71e33c5807060450cdd9e52163c49fd04. The latest source/test files match the prior SCM checkpoint: qqbot_host/windows_service.py uses threading.Event, contains no Kernel32 CreateEvent/SetEvent/WaitForSingleObject/CloseHandle bindings, and tests/test_windows_service.py contains 14 test methods.
+- PR #1 was re-fetched from the Pull Requests API: state=open, draft=true, merged=false, base=main, head=feature/csd-cognitive-memory-slice, head SHA matches the live branch. No PR state, base, or history was changed.
+- Latest ten repository Actions runs currently end at Run #828. Run #828 completed successfully on both Ubuntu and Windows and executed the complete workflow, including full test discovery; it tested only old commit 3b30c13f63673764c627a56741ddbe41fa0b2042, not current SCM code. No run exists in the returned recent-run list for current HEAD.
+- The current workflow file blob is 1a0584c954132495266bb32f0d90609963dc1a05. Its compile step is python -m compileall -q adapters core tests; it omits qqbot_host. Its path filters omit qqbot_host/**, tests/test_windows_service.py, and root pyproject.toml; no focused SCM test step exists. Do not treat Run #828 as SCM verification.
+- Attempted a shallow clone of the live branch in the available execution container. It failed before checkout because the container could not resolve github.com (DNS/network failure). The available interpreter is Python 3.13.5, not the repository's required CPython 3.12. Therefore the 14 tests were not run; no partial or simulated test result is claimed.
+- The GitHub Actions jobs endpoint confirms both Run #828 jobs had allocated hosted runners and every step passed. Current Actions runner inventory and billing usage could not be independently read through the available read-only GitHub fetch endpoint; no current billing reset/remaining quota is asserted. No workflow dispatch, rerun, or paid usage was initiated.
+- Next: obtain a real CPython 3.12 checkout/execution path (owner's Windows 11 environment or a confirmed zero-cost runner after checking current billing). Run python -m unittest discover -s tests -p test_windows_service.py -v, then compile qqbot_host. Only after the SCM tests execute should the workflow be amended to include Host package/tests and its path filters. Native Windows SCM ABI/lifecycle/service identity/ACL/DPAPI tests remain separate mandatory gates.
+- PR #1 remains Open / Draft / Unmerged with base main; never merge, close, convert to Ready, retarget, rebase, force-push, or rewrite history without explicit user approval.
+
 ## SCM stop notification simplified to an in-process threading.Event — 2026-11-29
 
 - The previous Win32 CreateEvent/SetEvent/WaitForSingleObject/CloseHandle stop-signal layer was unnecessary: both the SCM callback and service body execute inside the same Python process. Replaced it with `threading.Event`, retaining the injectable signal factory for deterministic tests. The SCM native boundary now only binds Advapi32 dispatcher/handler/status APIs; no Kernel32 event handle is created or closed.
@@ -27,8 +38,8 @@
 > Repository: `Ar1mead/QQBOT`  
 > Last updated: 2026-11-29 (UTC+08:00)  
 > Active development branch: `feature/csd-cognitive-memory-slice`  
-> Latest code/test checkpoint: `3b30c13f63673764c627a56741ddbe41fa0b2042` (shared CSD evidence resolver; verified by Run #828 on Ubuntu and Windows, 663 tests discovered per OS)  
-> Run #828 verified code/CI head: `3b30c13f63673764c627a56741ddbe41fa0b2042` (full matrix passed); later commits `01963ced` and `6dc19ce` are documentation-only. Re-fetch the live branch ref before next work.  
+> Latest code/test checkpoint: `90efa8e71e33c5807060450cdd9e52163c49fd04` (SCM Host shell + 14 focused tests; tests not yet executed)  
+> Latest verified full CI baseline: Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042` (Ubuntu and Windows full matrix passed, 663 tests discovered per OS). This predates the SCM Host shell; it does not verify current HEAD `90efa8e71e33c5807060450cdd9e52163c49fd04`.  
 > Live branch / PR #1 head: always fetch the current GitHub ref; this ledger records code checkpoints, not a substitute for live ref verification.  
 > Default branch: `main`  
 > PR #1 policy: Draft / Open / Unmerged — never merge.
