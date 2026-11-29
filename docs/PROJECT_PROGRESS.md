@@ -48,7 +48,7 @@
 > Repository: `Ar1mead/QQBOT`  
 > Last updated: 2026-11-29 (UTC+08:00)  
 > Active development branch: `feature/csd-cognitive-memory-slice`  
-> Latest code/test checkpoint: `90efa8e71e33c5807060450cdd9e52163c49fd04` (SCM Host shell + 14 focused tests; tests not yet executed)  
+> Latest code/test checkpoint: `75f1fd0e4bb9346373a96be2c0ff069ba45b23d0` (SCM stop-race fix + 15 focused tests; tests not yet executed; source fix `833d1727720ff9219cf284231afa380f667cd48e`)  
 > Latest verified full CI baseline: Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042` (Ubuntu and Windows full matrix passed, 663 tests discovered per OS). This predates the SCM Host shell; it does not verify current HEAD `90efa8e71e33c5807060450cdd9e52163c49fd04`.  
 > Live branch / PR #1 head: always fetch the current GitHub ref; this ledger records code checkpoints, not a substitute for live ref verification.  
 > Default branch: `main`  
