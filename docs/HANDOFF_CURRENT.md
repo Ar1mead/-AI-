@@ -10,6 +10,35 @@
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
 
+## 1.5 Windows SCM 生命周期异常退出修正 — 2026-11-29
+
+本轮先核对了当前分支：在开始修改前，`feature/csd-cognitive-memory-slice` 与已记录的 SCM checkpoint `5b0dd3f9fe6b3a5949830f80a102f0b382de5519` 完全一致。之后顺序提交了源码、测试及文档更新；开始下一窗口时仍须重新读取实时 HEAD。
+
+- 源码提交：`4ec65483e44d846d536c31b2718b18b37f3104ef`。
+- 回归测试提交：`01bd1d80e872959cc1f9bf6adc74b083e8a7a1a1`。
+- 项目进度文档提交：`680df14411fe58e04a452c3075a32915a94e2860`。
+- Host 设计文档提交：`a60616fcc730c00df6e852545e50ee7420418ba2`。
+- 本节所在交接文档将作为本轮最后一次提交。
+
+**修正内容：**
+- 旧逻辑允许 service body 调用 `mark_running()` 后，在没有收到 STOP/SHUTDOWN 的情况下直接返回，并被包装层报告为正常 SERVICE_STOPPED。
+- 现在，RUNNING 后的正常返回必须有已记录的 STOP/SHUTDOWN 请求；否则报告 service-specific failure。新增 `test_running_body_cannot_return_without_stop_request`。
+- StopSignal 的 wait timeout 现在拒绝 NaN/Infinity，并在转换为 Win32 DWORD 前对超大有限值进行安全钳制。
+
+**验证状态：**
+- 已静态检查源码和测试变更。
+- 新增回归测试尚未在完整 checkout 的 CPython 3.12 环境执行；没有 native Windows SCM/callback ABI 测试，也没有真实服务安装、启动、停止、重启测试。
+- 没有触发或重跑 Actions。现有 workflow path filters 不包含 `qqbot_host/**`、`tests/test_windows_service.py`、`pyproject.toml`，workflow 也没有编译/执行该测试。Run #828 对应的 `3b30c13f63673764c627a56741ddbe41fa0b2042` 仍是最近的已验证基线（Ubuntu/Windows 各 663 tests）；它不覆盖 SCM 新代码。
+- 本地尝试克隆仓库因当前执行环境无法解析 github.com 而失败，因此不能声称已在完整 checkout 中运行测试。
+- STOP_PENDING 的 20 秒 wait hint 仍不是强制超时；当前 shell 没有真实 checkpoint/progress callback。未来 Host composition 必须实现有界关闭，并在真实取得进展时更新 checkpoint，不能用无意义心跳掩盖卡死。
+
+**下一步：**
+1. 先重新核对实时 HEAD、PR #1、Actions 和 Billing/runner 状态；PR #1 必须保持 Open + Draft + Unmerged、base=`main`。
+2. 额度允许且不产生未经授权费用后，将 Host 源码/测试路径纳入 workflow，并在 CPython 3.12 执行聚焦测试，再执行完整矩阵。
+3. 补齐 SCM 状态发布失败、CreateEvent/handler/dispatcher 失败、重复 STOP、CloseHandle 失败和服务主体异常退出等 fake-API 回归。
+4. 在 Windows 11 验证 native SCM、virtual service account `NT SERVICE\\QQBOTHost`、service SID、ACL、DPAPI profile/key recovery 和 stop/start/restart。
+5. 之后才实现 production Host composition root、Host-only IdentityKeyProvider、Named Pipe 和 Worker/CSD 接入。远程 Reviewer Provider 仍禁止连接，直到 alias 与 DTO/durable-event 隐私边界完成。
+
 ## 1.4 跨经历证据与审查边界静态审查 — 2026-11-27
 
 检查文件：`core/csd/accepted_claim_references.py`、`core/csd/cross_episode_proposals.py`、`core/csd/cross_episode_review.py` 及对应测试。
