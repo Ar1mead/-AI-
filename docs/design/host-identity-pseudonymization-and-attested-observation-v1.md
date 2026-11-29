@@ -1,0 +1,185 @@
+# Host Identity Pseudonymization and Attested Observation — Stage 1A
+
+**Status:** design/pre-implementation review only; no runtime behavior changed.  
+**Date:** 2026-11-29 (UTC+08:00)  
+**Repository:** `Ar1mead/QQBOT`  
+**Target branch:** `feature/csd-cognitive-memory-slice`
+
+## 1. Purpose and non-goals
+
+Stage 1A creates a trusted host boundary between untrusted platform/worker observation DTOs and durable CSD observation events.
+
+It must ensure that:
+- raw platform account, actor, conversation and resource identifiers do not enter durable CSD event payloads, event IDs, source locators, diagnostics or model context through structured provenance fields;
+- pseudonyms are deterministic within a pinned key version and purpose-separated;
+- only the trusted host ingestion path can create the new host-attested observation event family;
+- direct reads, duplicate acknowledgement and Recovery revalidate the attestation;
+- all external observation content remains untrusted.
+
+Stage 1A does **not** create canonical human/AI subjects, link QQ and Bilibili identities, accept preferences, change goals, grant platform action permissions, or make external content trustworthy. It does not promise anonymization of arbitrary personal information inside the observation's actual content text.
+
+## 2. Verified current implementation gaps
+
+The following are static findings against the current branch HEAD `476a8429fafd3a7246055e25b428cff11eb1d38c`:
+
+1. `adapters/platforms/surfcore/mapping.py::map_surfcore_record` accepts platform references from the worker DTO and copies them into `ObservationEvidence`: `account_ref`, `external_ref`, `context_ref`, `actor_ref`, `parent_ref`, `source_ref`, and `source_artifact_ref`.
+2. The same mapper derives `observation_id` as an ordinary SHA-256 over `platform\0account_ref\0record_id`. This is stable but not secret-keyed; low-entropy or guessable IDs can be dictionary-tested. Hashing is not pseudonymization.
+3. `adapters/csd_mapping.py::observation_evidence_to_csd_event` copies these fields into a durable Observation v2 payload. The event ID is also derived from `adapter_id` and `observation_id`.
+4. `source_ref` and `source_artifact_ref` are often URI-shaped locators containing the same raw platform identifiers. Protecting only `account_ref` would leave these leaks.
+5. `WorkerHost` validates bounded worker responses but has no identity-key provider, pseudonymization stage, canonical subject resolver or CSD host-attestation writer. Its current worker result is an untrusted DTO.
+6. `CognitiveMemoryStore.submit_event` accepts Observation v2 when its event ID/correlation/source strings match adapter provenance. Those strings are caller-controlled data, not proof of trusted host execution.
+7. Observation v2 is a legacy durable contract. It must remain readable and immutable; historical v1/v2 events cannot be retroactively relabeled as host-attested or safely reinterpreted as canonical identities.
+
+## 3. Threat model and trust boundaries
+
+### Trusted components
+- Host process configuration and its injected secret provider.
+- A host-owned identity/pseudonymization service.
+- A host-owned attestation signer.
+- CSD's injected attestation verifier and append/recovery validation logic.
+- The registered adapter manifest and the request metadata created by the host.
+
+### Untrusted inputs
+- SurfCore/adapter DTO fields, including any reference that merely looks opaque.
+- Worker output, worker warnings and worker metadata.
+- Platform content, comments, subtitles, messages and extracted text.
+- Caller-supplied `event.source`, event IDs, correlation IDs and claimed host/adapter labels.
+
+The worker must never receive identity key material, attestation secrets, a CSD connection, or the host's signing/verifying capability. It may temporarily handle raw platform references because it needs them to read the requested platform data; those values must remain inside the bounded worker/host ingestion exchange and must not be persisted or forwarded to the model.
+
+This is an application trust boundary, not a defense against arbitrary code execution inside the trusted host process or an administrator with access to the host's secret store and database. Production worker isolation remains a separate requirement.
+
+## 4. Host-only identity key contract
+
+Introduce an injectable host-only provider, conceptually:
+
+```python
+class IdentityKeyProvider(Protocol):
+    def active_key(self) -> IdentityKeyMaterial: ...
+    def key_by_version(self, key_id: str, version: int) -> IdentityKeyMaterial: ...
+    def pseudonymize(self, purpose: str, platform: str, raw_ref: str) -> str: ...
+    def sign_observation(self, canonical_envelope: bytes) -> HostAttestation: ...
+    def verify_observation(self, canonical_envelope: bytes, attestation: HostAttestation) -> bool: ...
+```
+
+This is an interface sketch, not an instruction to expose key bytes through the protocol. Prefer narrow signing/pseudonymization operations; the raw secret should remain encapsulated by the provider.
+
+Requirements:
+- Explicit non-secret `key_id` and positive `key_version`; the selected version is written into the attested event metadata.
+- Missing key, unknown version, unavailable secret store, malformed key material or failed verification must fail closed. Never silently generate a replacement key on startup.
+- Key material must not appear in Git, CSD payloads, logs, worker requests, exception messages, model prompts or test fixtures committed to the repository.
+- Stable pseudonyms require the same key version across restarts. Stage 1A must pin one active identity-key version and must not silently rotate it. Rotation/alias migration is a later explicit operation; a key-version change without migration would split the same platform identity into unrelated pseudonyms.
+- The secret provider must be injectable for tests. Production key custody/backup/restore must be selected and verified before production deployment; an in-memory test provider is not a production key store.
+
+### Canonical, purpose-separated HMAC input
+
+Use HMAC-SHA-256, not plain SHA-256. Construct an unambiguous, length-prefixed byte encoding with a fixed protocol label, purpose, platform, and exact UTF-8 reference bytes. Do not concatenate variable-length values with an unescaped delimiter.
+
+Conceptual fields:
+- protocol: `qqbot.csd.identity-ref.v1`
+- purpose: one of `account`, `conversation`, `actor`, `resource`, `parent`, `source_locator`, `source_artifact`, `observation`
+- platform: normalized allowlisted platform identifier (`qq` or `bilibili`)
+- raw reference: exact UTF-8 bytes supplied by the platform adapter
+
+Do not Unicode-normalize opaque platform IDs: normalization can merge distinct platform identifiers. Reject invalid UTF-8/control characters and enforce length bounds before HMAC. The output should be a versioned opaque reference such as `idref:v1:<key-id>:<purpose>:<lowercase-hex>`; it must not include any raw or reversible component.
+
+The same raw string used as an actor ID and a resource ID must produce different outputs. The same ID on QQ and Bilibili must produce different outputs. The same input under a different key version must produce a different output.
+
+## 5. Exact field transformation inventory
+
+Before CSD append, the trusted host must transform every structured reference field, not only account identity:
+
+| Observation v2 source field | Stage 1A treatment |
+|---|---|
+| `account_ref` | HMAC purpose `account` |
+| `context_ref` | HMAC purpose `conversation` for QQ; purpose `resource` for Bilibili video context |
+| `actor_ref` | HMAC purpose `actor` |
+| `external_ref` | HMAC purpose `resource` |
+| `parent_ref` | HMAC purpose `parent` |
+| `source_ref` | HMAC purpose `source_locator`; never persist raw URI |
+| `source_artifact_ref` | HMAC purpose `source_artifact`; never persist raw URI |
+| `observation_id` | replace the worker's unkeyed derived ID with a host-keyed purpose `observation` pseudonym before forming the CSD event ID |
+
+Keep non-identifying semantics such as `platform`, `context_kind`, `actor_role`, `observation_kind`, `content_language`, `source_sequence` and `historical` only where the current schema requires them and validation remains strict.
+
+The current `observation_id` is derived from a plain SHA-256 of platform/account/record ID. Treat it as a potentially guessable stable identifier even though it is not the raw ID. HMAC the complete worker-produced identifier at the host boundary before persistence; do not assume that the unkeyed hash is safe because it is one-way.
+
+`content_digest` is a digest of the actual content bytes, not an identity reference. Keep it for content-integrity checking, but do not claim it anonymizes content. The content itself and free-form coverage notes may contain personal information or identifiers; Stage 1A must preserve the evidence text as untrusted content and must not describe it as sanitized. Coverage notes should be constrained to bounded adapter-controlled notes/codes and must not echo raw identifiers.
+
+## 6. New host-attested observation event family
+
+Add a new versioned event family (proposed name: `experience.observation_recorded.v3`). Do not change the semantics or validation of legacy v1/v2 events.
+
+The new payload should include:
+- the same observation semantics and coverage contract needed by downstream evidence readers;
+- only host-pseudonymized structured references;
+- an identity metadata block with scheme, key ID and key version;
+- an attestation block with algorithm, attestation key ID/version and MAC/signature.
+
+The host attestation must bind a canonical envelope containing at least:
+- event ID, occurred-at, correlation ID, event type and host-selected source;
+- registered adapter ID/version and platform;
+- request ID or host ingestion nonce;
+- the complete canonical payload excluding only the attestation MAC/signature field itself.
+
+Use a separate, domain-derived attestation key from the identity pseudonymization domain. The attestation is proof that the trusted host ingestion path created this event; it is **not** proof that the platform content is true, that the actor is a real-world person, or that two platform accounts belong to the same person.
+
+### Append boundary
+
+- Public `CognitiveMemoryStore.submit_event` must reject the v3 host-attested event family unconditionally, even if the caller copies the expected `source`, event ID prefix, key metadata or adapter labels.
+- Add a narrow host-only append path/facade. It must validate the host attestation before append and use the same event-local validator used by direct reads, duplicate acknowledgement and Recovery.
+- The verifier must be injected into CSD as a narrow verification capability; CSD must not receive or persist raw secret key bytes.
+- The host signer must bind the registered adapter manifest and host-created request context. Do not treat adapter ID/version or source strings returned by the worker as authoritative.
+- Direct event reads, idempotent duplicate handling and Recovery must re-verify the attestation. A digest-consistent event inserted/modified directly in SQLite without a valid host attestation must fail closed.
+- A caller-provided `source` string is never an attestation. Do not reuse the legacy `internal=True` boolean as the only trust proof for v3.
+
+Python private methods/capability objects are defense-in-depth within one process, not a security boundary against arbitrary in-process code execution. The MAC verification during Recovery is required so a direct SQLite write cannot become trusted merely by copying a source string and recomputing ordinary event digests.
+
+## 7. Host ingestion sequence
+
+1. Host creates a request and binds it to a registered adapter manifest.
+2. Worker receives only the request fields and raw references required for platform read access; no identity/attestation keys or CSD handles are provided.
+3. Host validates worker response size, protocol version, manifest/platform match, request target match, evidence schema and metadata bounds.
+4. Host pseudonymizes every structured reference, including the derived observation ID and URI-shaped locators. Raw values are not copied into logs, warnings, error details or model context.
+5. Host creates the v3 event envelope and signs its canonical form using the separate host-attestation domain.
+6. CSD verifies the attestation and event schema inside the append transaction, then stores the immutable event.
+7. Direct reads and Recovery repeat the same attestation verification before treating the event as a valid observation/evidence source.
+
+No model call occurs before step 4. No pending proposal, memory acceptance, preference update, goal change, Life Engine ranking or external side effect is part of this slice.
+
+## 8. Required adversarial test matrix
+
+### Pseudonymization
+- Same key/version/purpose/platform/raw value is deterministic across provider instances/restarts using the same fixture key.
+- Same raw value under account vs actor vs resource vs source-locator purposes produces distinct pseudonyms.
+- Same raw value on QQ vs Bilibili produces distinct pseudonyms.
+- Different key versions produce different pseudonyms; unknown or unavailable versions fail closed.
+- Ambiguous delimiter/control/oversized/invalid input encodings are rejected; length-prefix encoding has no collision pairs.
+- Raw account, actor, conversation, resource, parent and URI references do not appear in serialized CSD payload, event ID, correlation ID, source, logs or diagnostics.
+- The worker's plain-SHA256 observation ID is transformed before persistence; a dictionary-test fixture demonstrates that the durable value is not the unkeyed hash.
+- Free-form content is preserved and explicitly remains untrusted; tests must not falsely assert that personal information inside content has been removed.
+
+### Host attestation and CSD
+- Public submit rejects v3 even when source/event IDs/key labels are forged to look valid.
+- A valid host-created v3 event appends; invalid MAC, wrong key ID/version, changed payload, changed event envelope, wrong manifest or wrong request nonce fails closed.
+- Direct reads and duplicate delivery reject a digest-consistent event with a missing/invalid attestation.
+- Recovery rejects a direct-SQL forged v3 event with recomputed ordinary payload/envelope digests but no valid host MAC.
+- Legacy v1/v2 events remain readable and recoverable exactly as before and remain explicitly unbound.
+- Valid duplicate delivery remains idempotent; same event ID with changed pseudonymized content conflicts.
+- The worker never receives key bytes, signer/verifier objects, or a CSD connection.
+
+### CI scope
+Every new standalone test file must be added to both push and pull-request path filters in `.github/workflows/csd-cognitive-slice.yml`. Keep focused tests in the full Ubuntu/Windows matrix. Do not claim a test passed until a hosted run on the corresponding code SHA completes.
+
+## 9. Stage 1A exit criteria
+
+Stage 1A is complete only when:
+1. all structured platform references and derived observation identifiers are pseudonymized before durable storage;
+2. host attestation is cryptographically bound to the complete canonical event envelope;
+3. public submit cannot forge the new event family;
+4. direct reads, duplicates and Recovery all verify attestation;
+5. legacy history remains unchanged and explicitly unbound;
+6. all adversarial tests pass on hosted Ubuntu and Windows;
+7. the production secret-provider and backup/restore decision is documented without committing secrets.
+
+**Current status:** none of the Stage 1A runtime changes or tests in this document have been implemented. This document is a design contract only.
