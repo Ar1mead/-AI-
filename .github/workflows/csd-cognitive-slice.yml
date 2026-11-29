@@ -48,6 +48,7 @@ on:
       - "tests/test_csd_accepted_claim_references.py"
       - "tests/test_csd_cross_episode_proposals.py"
       - "tests/test_csd_cross_episode_review.py"
+      - "tests/test_csd_store.py"
       - ".github/workflows/csd-cognitive-slice.yml"
   pull_request:
     paths:
@@ -94,6 +95,7 @@ on:
       - "tests/test_csd_accepted_claim_references.py"
       - "tests/test_csd_cross_episode_proposals.py"
       - "tests/test_csd_cross_episode_review.py"
+      - "tests/test_csd_store.py"
       - ".github/workflows/csd-cognitive-slice.yml"
   workflow_dispatch:
 
