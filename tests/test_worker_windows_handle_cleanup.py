@@ -17,7 +17,9 @@ class NativeHandleCleanupTests(unittest.TestCase):
         owner = windows_job.WorkerJobObject.__new__(windows_job.WorkerJobObject)
         owner.handle = 101
         owner._close_handle = _CloseSequence([False, True])
-        with patch.object(windows_job.ctypes, "WinError", side_effect=OSError("close failed"), create=True):
+        with patch.object(windows_job.ctypes, "get_last_error", return_value=5, create=True), patch.object(
+            windows_job.ctypes, "WinError", side_effect=OSError("close failed"), create=True
+        ):
             with self.assertRaisesRegex(OSError, "close failed"):
                 owner.close()
         self.assertEqual(owner.handle, 101)
@@ -28,7 +30,9 @@ class NativeHandleCleanupTests(unittest.TestCase):
         owner = windows_process.WorkerProcess.__new__(windows_process.WorkerProcess)
         owner.handle = 202
         owner._close = _CloseSequence([False, True])
-        with patch.object(windows_process.ctypes, "WinError", side_effect=OSError("close failed"), create=True):
+        with patch.object(windows_process.ctypes, "get_last_error", return_value=5, create=True), patch.object(
+            windows_process.ctypes, "WinError", side_effect=OSError("close failed"), create=True
+        ):
             with self.assertRaisesRegex(OSError, "close failed"):
                 owner.close()
         self.assertEqual(owner.handle, 202)

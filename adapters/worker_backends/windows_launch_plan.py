@@ -158,13 +158,15 @@ def build_windows_worker_launch_plan(
     expected_entrypoint = os.path.abspath(
         os.path.join(root, *PINNED_ENTRYPOINT_PATH.split("/"))
     )
-    if os.path.normcase(interpreter_path) != os.path.normcase(expected_interpreter):
+    expected_interpreter_real = os.path.realpath(expected_interpreter)
+    expected_entrypoint_real = os.path.realpath(expected_entrypoint)
+    if os.path.normcase(interpreter_path) != os.path.normcase(expected_interpreter_real):
         raise ValueError("staged interpreter path does not match the verified manifest")
-    if os.path.normcase(entrypoint_path) != os.path.normcase(expected_entrypoint):
+    if os.path.normcase(entrypoint_path) != os.path.normcase(expected_entrypoint_real):
         raise ValueError("staged entrypoint path does not match the verified manifest")
-    if os.path.abspath(staged.interpreter_path) != expected_interpreter:
+    if os.path.normcase(os.path.abspath(staged.interpreter_path)) != os.path.normcase(expected_interpreter):
         raise ValueError("staged interpreter metadata does not match its pinned path")
-    if os.path.abspath(staged.entrypoint_path) != expected_entrypoint:
+    if os.path.normcase(os.path.abspath(staged.entrypoint_path)) != os.path.normcase(expected_entrypoint):
         raise ValueError("staged entrypoint metadata does not match its pinned path")
 
     return WindowsWorkerLaunchPlan(

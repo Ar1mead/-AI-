@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from adapters.worker_backends.runtime_bundle import (
     MANIFEST_FILENAME,
@@ -13,11 +15,25 @@ from adapters.worker_backends.runtime_bundle import (
     load_trusted_runtime_bundle,
     stage_runtime_bundle,
 )
+from adapters.worker_backends import windows_launch_plan
 from adapters.worker_backends.windows_launch_plan import (
     PINNED_ENTRYPOINT_PATH,
     PINNED_INTERPRETER_PATH,
     build_windows_worker_launch_plan,
 )
+
+
+class _PathProxy:
+    def __init__(self, delegate):
+        self._delegate = delegate
+        self.normcase_calls = 0
+
+    def normcase(self, path):
+        self.normcase_calls += 1
+        return self._delegate.normcase(path).casefold()
+
+    def __getattr__(self, name):
+        return getattr(self._delegate, name)
 
 
 class WindowsWorkerLaunchPlanTests(unittest.TestCase):
@@ -82,6 +98,23 @@ class WindowsWorkerLaunchPlanTests(unittest.TestCase):
                 "--dispatch-key", "surfcore_qq_batch",
             ))
             self.assertEqual(plan.current_directory, os.path.dirname(staged.entrypoint_path))
+
+    def test_path_normalization_uses_module_local_proxy_without_mutating_global_os_path(self):
+        with tempfile.TemporaryDirectory() as root:
+            staged = self.make_staged(root)
+            original_os_path = os.path
+            proxy = _PathProxy(original_os_path)
+            isolated_os = SimpleNamespace(path=proxy, lstat=os.lstat)
+            with patch.object(windows_launch_plan, "os", isolated_os):
+                plan = build_windows_worker_launch_plan(
+                    staged,
+                    adapter_id="surfcore.qq.readonly",
+                    adapter_version="0.1.0",
+                    operation="observe_batch",
+                )
+            self.assertGreater(proxy.normcase_calls, 0)
+            self.assertIs(os.path, original_os_path)
+            self.assertEqual(plan.application_path, os.path.realpath(staged.interpreter_path))
 
     def test_rejects_unpinned_bundle_even_when_internal_hashes_are_valid(self):
         with tempfile.TemporaryDirectory() as root:
