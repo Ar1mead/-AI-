@@ -3,12 +3,45 @@
 **最后核对：** 2026-11-29（UTC+08:00）  
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
-**最近代码/测试提交：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（CSD Shared Evidence Resolver；Run #828 Ubuntu/Windows 均通过，各发现 663 项测试）  
+**最近代码提交：** `87e26c0d62935c46b7668d0f4cec94ccf6cb3f22`（SCM 状态发布修正）  
+**最近测试提交：** `e541c054ada32b3b63c4a5871b6f3bf9a06a213e`（SCM 失败路径回归；尚未执行）  
+**最近历史 CI 基线：** Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042`（Ubuntu/Windows 均通过，各发现 663 项测试；不覆盖本轮 Host 代码）  
 **Run #828 验证的代码/CI head：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（完整矩阵通过；后续 `01963ced`、`6dc19ce` 为文档提交）  
 **分支同步说明：** Run #825 之后只有文档同步提交，未改源代码、测试或 workflow；下个窗口必须重新读取 GitHub 实时 HEAD。  
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
+
+## 1.6 Windows SCM 状态发布与失败路径加固 — 2026-11-29
+
+本轮从上一轮 SCM 修正继续，没有触发 Actions，也没有改变 PR 状态、base 或分支历史结构。
+
+**本轮发现并修复：**
+- `publish()` 旧实现先修改共享 SERVICE_STATUS，再调用 `SetServiceStatus`。如果 SCM 拒绝状态更新，内存状态却已经前进；后续 INTERROGATE 可能重新发布 SCM 未接受的状态。现在使用临时 candidate 结构，只有 API 成功后才更新内存状态。
+- 服务状态对象初始化时的 `dwCurrentState` 原为 0。现在初始化为 SERVICE_START_PENDING，与 SCM 在 ServiceMain 首次状态报告前的状态一致。
+- Dispatcher 启动失败可能被 stop-event `CloseHandle` 清理失败覆盖。现在保留 Dispatcher 错误为主异常，并将清理错误作为 cause；成功路径的重复 close 错误也不会覆盖已经记录的 service/body/callback 错误。
+- 增加了 CreateEvent、Handler 注册、SetServiceStatus RUNNING/STOP_PENDING、INTERROGATE 状态一致性、重复 STOP、Dispatcher+CloseHandle 双故障、service body+CloseHandle 双故障、CloseHandle 可重试等 fake-API 回归场景。
+
+**提交记录：**
+- 源码：`31bcec1d21cd8163023c6d51f6a7b8fc8944df3e`、`ebceda2b276611ecc8af3796fefe7689ecc54e90`、`87e26c0d62935c46b7668d0f4cec94ccf6cb3f22`。
+- 测试：`6f73550388ab44ba59228c0c1667668b29a357c6`、`b02e23eb228a3f1431b45470fdb76fc99dda4496`、`e072859bf951e14fb08da1d2585996495fafd152`、`b85cd7bf8f7a205f03ac358e93de78cdc60e81b8`、`e541c054ada32b3b63c4a5871b6f3bf9a06a213e`。
+- 项目进度文档：`d15d0250c0cc1a1ff467564df10eb00348de33f2`。
+- Host 设计文档：`3d7f5e64910297e9f32db4217a15ba165147f744`。
+- 本交接更新将是本轮最后一次提交。
+
+**验证边界：**
+- 所有新增 fake-API 测试尚未在完整仓库 checkout 的 CPython 3.12 中运行；无 Windows 原生 SCM/ABI 测试。
+- 未触发 Actions。Workflow 仍未包含 `qqbot_host/**` 与 `tests/test_windows_service.py` 的编译/执行步骤及 path filters。
+- Run #828 是旧代码基线，不覆盖本轮 SCM 修正。
+- PR #1 的 Issue 状态实时确认仍为 Open；搜索结果标题仍标注 Draft，但当前连接未返回 base/head SHA、merged、draft 布尔字段，因此下一窗口仍需完整核实 PR 元数据。不得 merge/close/Ready/改 base。
+- 未实现生产 Host composition、CSD、密钥、Worker、Named Pipe；Reviewer Provider 仍不得连接。
+
+**下一步：**
+1. 重新核对最新分支 HEAD、PR #1 完整元数据和 Actions 状态。
+2. 评估 runner/Billing 后再决定是否把 Host 路径纳入 workflow；不要为了验证擅自开启付费 Actions。
+3. 在可运行环境中执行 `python -m unittest tests.test_windows_service -v`（按仓库测试组织方式调整 discovery 命令），并运行完整 CPython 3.12 矩阵。
+4. 在 Windows 11 实测 callback ABI、SERVICE_STATUS 布局、安装/启动/停止/重启、virtual service account、service SID、ACL、DPAPI profile/key recovery。
+5. 继续审查 SetEvent 失败时服务主体是否可能无法唤醒；必须有明确的故障终止/有界关闭策略，不能只依赖 STOP_PENDING wait hint。
 
 ## 1.5 Windows SCM 生命周期异常退出修正 — 2026-11-29
 
