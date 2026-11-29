@@ -2287,3 +2287,40 @@ Documentation-only static audit. No source/test changes, no test execution, no w
 - Windows named-pipe ACL and remote-client rejection are transport controls, not proof of which plugin inside DSH connected. Verify PID/token/image where possible, but enforce capability through Host-side scope authorization. Never put shared secrets in DSH environment variables.
 - A separate minimal bridge process is only acceptable after its binary and launch identity are verifiable. The existing SurfCore QQ bridge must not be assumed suitable.
 - No IPC implementation exists. Peer verification, scope-consent policy and the narrow request schema remain pre-implementation design gates.
+
+
+## Current continuation audit — 2026-11-29 (live source HEAD eb636697)
+
+### Live repository / PR / Actions
+- Branch `feature/csd-cognitive-memory-slice` HEAD: `eb6366979ca0cb1ae51bd0360e4e10393785721f`.
+- PR #1 head matches branch HEAD. PR remains Open / Draft / Unmerged, base `main`; GitHub reports `mergeable=false`. Do not merge, close, mark Ready, change base, rebase, force-push, rewrite history or sync fork.
+- Latest repository Actions run is #825 (ID `46250850820`), success on both Ubuntu and Windows. Both jobs allocated real runners and completed all workflow steps, including the full test-discovery step (655 tests discovered per OS; Ubuntu skipped 21, Windows skipped 6). Run #825 tested `bf1d1010e3352a8dcecefd34e474523aab78cb2f`, not the current HEAD or the findings below. Older #816–#824 failures are not the latest run.
+- Account-level Billing/remaining included usage remains unreadable through the connected GitHub interface. Run #825 proves capacity at its execution time only. Preserve the approximately 2026-12-02 owner-side Billing check; no source/test edits, workflow dispatch/rerun, payment or billing-setting changes until owner confirms quota availability.
+
+### Current-HEAD source audit — reviewer DTO privacy
+- Re-fetched `core/csd/cross_episode_review.py` and `tests/test_csd_cross_episode_review.py` at this HEAD.
+- `_build_review_snapshot()` currently sends proposal ID, proposal event ID, proposal sequence, and state version to the reviewer. The support/counter reference bundles also include claim IDs and claim digests.
+- `_source_evidence()` includes stable event IDs, event type, sequence, occurrence time, source, and provenance fields including observation ID, adapter ID/version, platform, external/source/artifact references, timestamps, coverage, extraction metadata, content digest and trust marker. Claim rows also include claim ID, claim digest and evidence event ID. Only `account_ref` is currently explicitly tested absent.
+- Positional labels such as `support-01` are not snapshot-scoped opaque aliases while canonical IDs remain elsewhere in the same provider input. The planned transient alias-to-canonical map is not implemented. No alias isolation across proposals is established.
+- `record_review()` persists proposal linkage, proposal sequence, proposal digest, review-input digest and a review ID derived from that payload. These are durable internal audit bindings, not provider-safe identifiers; keep the distinction explicit. The reviewer DTO must not leak them, and future durable review schema should retain only the minimum CSD-owned binding required for integrity/Recovery.
+- Existing test `test_review_input_excludes_account_reference` asserts only that the literal field name `account_ref` is absent. It does not recursively inspect the serialized provider input for canonical IDs, source references, stable digests or cross-proposal correlation.
+- Required implementation remains the §3.36 contract: a complete allowlisted reviewer-only projection, deterministic snapshot reconstruction, per-snapshot aliases with no cross-proposal correlatability, transient Host-local alias map, provider-output alias validation, and no canonical IDs/alias map in provider input/output, durable review events, diagnostics or logs. Add recursive serialization and shared-source/two-proposal regression tests.
+
+### Current-HEAD source audit — ordinary and decision evidence validation
+- `evaluate_proposal()` still permits both Observation v1 and v2 event types, but unconditionally calls the v1-only `_validate_observation()` after `get_event()`. Since `get_event()` already dispatches v1/v2 through `_validate_event_local_shape()`, this is a redundant v1-only call and can reject valid v2 evidence.
+- `_validate_decision_event_history()` and `_apply_decision()` check evidence row existence, sequence/type and outcome-specific missing/wrong-type semantics, but do not integrity-read every existing evidence reference at those decision boundaries. Sequential Recovery still validates observation events during their own replay; do not describe this as Recovery skipping observation validation.
+- Reuse the existing transaction-aware `_validate_existing_evidence_history()` / `get_event()` path as specified in cross-episode contract §3.37. The shared resolver must use the active CSD connection/snapshot, call `get_event(event_id, _validate_decision_context=False)` for every existing reference (including intact wrong-type records), enforce the caller's historical sequence boundary, and preserve distinct missing / wrong-type / malformed / corrupt classifications. Do not duplicate payload or envelope digest logic. Remove the redundant v1-only validator from `evaluate_proposal()` and centralize v1/v2 dispatch.
+- Preserve current legitimate missing-evidence outcomes (`needs_more_evidence` / `rejected`) and rejected wrong-type semantics, while ensuring corruption is never downgraded to missing. Legacy v1/v2 remain explicitly unattested/untrusted; do not imply that integrity validation proves Host attestation or source truth.
+
+### Work performed / gates
+- Static GitHub source, test and Actions inspection only. No source/test files changed; no tests executed; no Actions dispatch/rerun; no Billing/payment changes.
+- Windows SQLite `SQLITE_READONLY` remains unresolved; require exact traceback, SQLite error code/name, and DB/sidecar paths before changing SQLite behavior.
+- The next permitted code work remains after owner-side Billing confirmation: implement the shared evidence resolver and focused tests first; then implement the reviewer DTO/alias boundary and recursive leakage tests; run focused suites before the Ubuntu/Windows matrix. Never mark an unexecuted test as passed.
+
+
+## Next-window exact starting point
+1. Re-read this handoff, PROJECT_PROGRESS and design contracts §§3.35–3.38 plus Host design §§28–29.
+2. Re-fetch live branch HEAD and PR #1 before relying on any SHA; docs-only updates will move HEAD after this audit.
+3. Keep the 2026-12-02 owner-side Billing check as the gate. Until confirmed, continue static review/design only; no source/test path edits or workflow runs.
+4. When the gate opens, fix the v1/v2 resolver dispatch and decision-boundary integrity gaps first, with focused regression tests; then implement the allowlisted reviewer DTO and snapshot-scoped aliases with recursive leak/cross-proposal tests.
+5. Keep PR #1 Open / Draft / Unmerged, base main. No history or PR-state changes.
