@@ -1856,3 +1856,11 @@ No runtime/test/workflow changes; no tests run. The 2026-12-02 Billing/hosted-ru
 - Progress ledger synchronization commit: `75cf8c4fddfd1fb4d60dd4b2c5b3a5eb6335ea41`.
 - The immediately following handoff synchronization commit is the final feature-branch tip for this window; re-fetch the live branch and PR before the next work unit.
 - Both writes explicitly targeted `feature/csd-cognitive-memory-slice`. No source, test or workflow file was modified.
+
+
+## Worker DTO privacy audit — 2026-11-29
+
+- Read the actual observation DTO, worker protocol v4, WorkerHost, CSD mapping and SurfCore mapper. Existing limits are documented in design §16 and are not to be reused as v3 identity-reference byte limits.
+- Current worker warnings are copied into `ObservationResult.warnings` unchanged; result metadata is returned unchanged by `WorkerHostResult`; coverage notes are free-form. The v3 host path must not pass these worker-controlled strings through to logs, telemetry, diagnostics, durable metadata or model/reviewer context. Use host-authored allowlisted codes and explicit metadata projection.
+- Caller-supplied request_id is transport correlation only. It is not a host nonce or attestation.
+- No source/test files changed and no tests ran. Continue documentation/static work only until the planned Billing/Runner check around 2026-12-02.
