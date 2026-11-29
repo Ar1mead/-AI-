@@ -1897,3 +1897,12 @@ Exact ordinary v2 proposal and decision-history tamper fixture details are now i
 - core/csd/store.py is the generic legacy store, not the typed cognitive-memory event store. V3 must not be routed through that generic API.
 - Design §20 specifies a single pure verifier and its required use in host append, duplicate acknowledgement, direct read and Recovery. Recovery must use read-only historical-key verification only and must never invoke signer/adapter/model/network/platform. Exact envelope retry retains the original nonce/MAC; a distinct event needs a fresh >=128-bit host CSPRNG nonce, with transactional uniqueness enforcement.
 - No source/test code changed; no tests or Actions ran. Continue design/contract audit only until the planned Actions Billing/Runner check.
+
+
+## Key custody and module-boundary decision — next implementation gates
+
+- Design §21 chooses asymmetric Host-to-CSD attestation: Host-only Ed25519 private key, CSD verify-only public key registry. HMAC is retained only for identity pseudonymization with an independent random key; a shared HMAC secret would let CSD forge events.
+- Module boundaries: Host-only IdentityKeyProvider and AttestationSigner; CSD-facing AttestationVerifier with public keys only; HostObservationIngestor performs request/manifest binding, pseudonymization, nonce and signing; CognitiveMemoryStore exposes a dedicated verified v3 append path while public submit_event rejects v3.
+- Identity key version remains pinned in Stage 1A; no silent key regeneration/rotation. Historical attestation public keys stay available for all durable events. Missing key fails closed. Public-key trust registry must be anchored outside SQLite.
+- Windows 11 key custody (DPAPI/Credential Manager, ACL and encrypted recovery export), cryptographic library/dependency pinning, canonical signature encoding, and upstream-derived byte limits remain unresolved implementation gates.
+- No code/tests changed or executed. Do not push runtime/test changes or dispatch Actions until the planned Billing/Hosted Runner gate is cleared.
