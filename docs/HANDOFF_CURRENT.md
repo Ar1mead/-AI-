@@ -2091,3 +2091,15 @@ Continue with static QQBOT code review rather than restarting external source di
 ## User-facing constraint
 
 Continue autonomously and explain changes plainly. Do not ask the owner to repeat the already-known DSH/SurfCore versions or repository URLs. Ask for local evidence only when a conclusion genuinely depends on local-only state (for example, the effective bili.config.json override or live process token/ACL state).
+
+
+## 2026-11-29 follow-on — ordinary proposal v2 evidence defect
+
+A focused static pass inspected core/csd/cognitive.py and the relevant tests. It found a concrete bug that must be addressed before ordinary observation-backed memory proposals can safely consume v2 adapter events:
+
+- The append/history path accepts both observation v1 and v2 and calls get_event() for existing references, which validates the correct schema by event type.
+- evaluate_proposal() explicitly allows both observation event types but then unconditionally calls the v1-only _validate_observation() function. The v1 validator requires exactly six legacy fields; valid v2 payloads contain additional required provenance fields and fail that check.
+- The ordinary proposal pipeline tests use v1 observations only. The v2 observation tests prove v2 append/Recovery and grounded-v2 proposal evaluation, not ordinary MemoryProposalPipeline evaluation with v2 evidence.
+- This is a confirmed static dispatch defect; no test was run or runtime reproduction claimed. Future fix: a shared event-type-aware v1/v2 validator dispatcher and focused positive/negative ordinary-proposal v2 regression tests.
+
+Immediate next step: inspect the other previously identified CSD integrity gaps (decision-history and _apply_decision() referenced evidence semantic validation; reviewer snapshot-local aliases/allowlist). Do not edit source/test paths or trigger Actions until the Billing/runner gate is rechecked. Keep PR #1 Open / Draft / Unmerged, base main.
