@@ -1193,3 +1193,14 @@ The wrapper now requires a recorded stop request before treating a post-RUNNING 
 Initial code commit: `4ec65483e44d846d536c31b2718b18b37f3104ef`. Unexpected-exit regression commit: `01bd1d80e872959cc1f9bf6adc74b083e8a7a1a1`. Timeout-bound code commit: `4e00dcf985fe1cd12ca2ffc4b3d92662d30c2df6`. Timeout regression commit: `cead268b23175d56d5531b850239fbd1e185d5ef`.
 
 The committed regression has not been executed in a complete CPython 3.12 checkout. No CI or native Windows SCM validation is claimed. The shell still has no periodic stop-progress/checkpoint callback; the future Host composition must expose real shutdown progress and bounded resource cleanup before relying on the 20-second wait hint. Do not simulate progress with a timer or background heartbeat.
+
+### 33.2 SCM failure-path and status-publication hardening — 2026-11-29
+
+A second static review of the SCM shell found that its shared in-memory SERVICE_STATUS was mutated before `SetServiceStatus` returned success. That allowed an INTERROGATE request to re-publish a state that SCM had rejected. Status publication now uses a temporary candidate structure; the in-memory status snapshot and state transition are committed only after a successful API result. The initial interrogation snapshot is initialized to SERVICE_START_PENDING, which is the SCM state before ServiceMain's first report.
+
+Dispatcher startup failure is now preserved as the primary exception if stop-event cleanup fails; the cleanup error is chained as its cause. The success path also suppresses a duplicate final-close error only when a service/body/callback failure has already been captured, so cleanup cannot mask the primary service failure.
+
+Fake-API tests now cover event creation failure, handler registration failure, failed RUNNING status publication and interrogation consistency, failed STOP_PENDING publication, repeated STOP idempotence, dispatcher failure plus CloseHandle failure, service-body failure plus CloseHandle failure, and retry after a failed CloseHandle. Source commits: `31bcec1d21cd8163023c6d51f6a7b8fc8944df3e`, `ebceda2b276611ecc8af3796fefe7689ecc54e90`, `87e26c0d62935c46b7668d0f4cec94ccf6cb3f22`. Test commits: `6f73550388ab44ba59228c0c1667668b29a357c6`, `b02e23eb228a3f1431b45470fdb76fc99dda4496`, `e072859bf951e14fb08da1d2585996495fafd152`, `b85cd7bf8f7a205f03ac358e93de78cdc60e81b8`, `e541c054ada32b3b63c4a5871b6f3bf9a06a213e`.
+
+These tests have not been executed in a full CPython 3.12 checkout, and no native Windows SCM/ABI run has occurred. No Actions run was triggered. The workflow still excludes the Host package and its focused test. Native validation remains mandatory before production use, especially callback ABI/structure layout, event-signal failure behavior, bounded stop progress, virtual service identity, ACL and DPAPI.
+
