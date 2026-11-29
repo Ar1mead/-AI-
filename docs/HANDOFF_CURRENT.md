@@ -4,7 +4,7 @@
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
 **最近 SCM 源码修复提交：** `833d1727720ff9219cf284231afa380f667cd48e`、`989cf3eed7b4811eda78b84fd9df579afac94655`（分别修复 STOP 唤醒退出竞态、callback 异常记录与 STOPPED 状态竞态）  
-**最近 SCM 测试提交：** `08eef1e3378b88627849a8f71fab3e0b2afe45e6`（16 项 fake-SCM 测试，含两项跨线程竞态回归；尚未执行）  
+**最近 SCM 测试提交：** `c0020c54d3a57b3c332be67d51dec1047e90d217`（16 项 fake-SCM 测试，含两项显式同步的跨线程竞态回归；尚未执行）  
 **最近设计文档提交：** `7b609cb27238661f328ecf1600164c9cff1bcc82`  
 **分支 HEAD 规则：** 本文件提交本身会推进分支；每个窗口必须从 GitHub PR #1 实时读取 head SHA，不得将本文记录的历史 SHA 当作当前 HEAD。  
 **最近历史 CI 基线：** Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042`（Ubuntu/Windows 均通过，各发现 663 项测试；不覆盖本轮 Host 代码）  
@@ -26,8 +26,8 @@
 - STOP callback 在 `SERVICE_STOP_PENDING` 发布失败时，原先会先退出 lifecycle lock，再把异常追加到 `callback_errors`。被 event 唤醒的 service body 可能先进入 finalizer，提前读取空的错误列表并把 `SERVICE_STOPPED` 发布成成功。
 - 现在整个 control-handler 逻辑和 callback exception recording 都在 lifecycle lock 内；finalizer 也在同一把锁内读取 `callback_errors` 并发布终态。这样失败记录不会落后于 STOPPED 状态发布。
 - Source commit：`989cf3eed7b4811eda78b84fd9df579afac94655`。
-- Test commit：`08eef1e3378b88627849a8f71fab3e0b2afe45e6`。
-- 当前 SCM focused suite 共 16 项测试；新增测试模拟 callback 在 body 被唤醒并返回时，STOP_PENDING 上报失败的并发交错；测试用显式 lock-attempt event 协调，不依赖固定 sleep。
+- Test commit：`c0020c54d3a57b3c332be67d51dec1047e90d217`。
+- 当前 SCM focused suite 共 16 项测试；新增测试模拟 callback 在 body 被唤醒并返回时，STOP_PENDING 上报失败的并发交错；两项竞态测试均用显式 lock-attempt event 协调，不依赖固定 sleep。
 - Host design contract 新增 §33.5，记录 callback failure / terminal status 必须共享 lifecycle lock。
 
 **验证边界不变：**
