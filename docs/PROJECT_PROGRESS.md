@@ -2907,3 +2907,12 @@ The dirty state is therefore explained by five add/add paths with different blob
 - This is a privacy/minimization gap in the reviewer projection, not evidence that the reviewer has direct CSD/action access. The provider still receives no store handle.
 - Required future correction: explicit reviewer-only field allowlist; proposal/claim/source/evidence snapshot-scoped aliases; alias-to-canonical mapping remains Host-local; remove stable source/resource references and digests unless justified. Add serialized-input leakage and cross-proposal alias tests.
 - No source/test changes or test execution. Keep open until the model-visible DTO is actually minimized and regression-tested.
+
+
+## Decision evidence integrity at direct-read and replay boundaries — 2026-11-29
+
+- Confirmed that get_event() validates the decision event itself, then _validate_decision_event_history() checks referenced evidence row sequence and event_type but does not call get_event() for each existing observation.
+- _apply_decision() likewise queries only event_type for referenced evidence and does not revalidate each existing observation payload/event envelope before applying the decision projection.
+- Sequential Recovery validates observation events when replaying them, but that does not replace one shared decision-boundary evidence contract for direct decision reads and alternate projection entrypoints.
+- Required helper: resolve evidence at the decision historical prefix; check chronology; integrity-read every existing reference; event-type-aware v1/v2 schema validation; preserve missing evidence only for needs_more_evidence/rejected; corrupt existing evidence must fail closed. Use the same helper from history validation and _apply_decision().
+- No source/test changes and no tests run. Static review only; normal Recovery is not claimed to accept corrupt observation history.
