@@ -183,3 +183,39 @@ Stage 1A is complete only when:
 7. the production secret-provider and backup/restore decision is documented without committing secrets.
 
 **Current status:** none of the Stage 1A runtime changes or tests in this document have been implemented. This document is a design contract only.
+
+
+## 10. Integration checklist from current CSD event history
+
+The new event family must be wired consistently through every current observation-family decision point in `core/csd/cognitive.py`. Static search at the reviewed HEAD found these exact existing v1/v2 branches/allowlists:
+
+- event-family registration in `_validate_event` (around line 510);
+- accepted evidence-family checks in `_validate_existing_evidence_history` (around line 575);
+- decision evidence-family check (around line 738);
+- event-local validation for direct reads, duplicate acknowledgement and Recovery (around lines 1092–1094);
+- grounded proposal evidence-family validation (around lines 1550–1554);
+- projection application dispatch (around lines 1714–1717);
+- decision evidence-family validation (around line 1926);
+- candidate evaluation evidence-family validation (around line 2268);
+- Recovery's known-event-family allowlist (around line 3033).
+
+Do not merely add the v3 constant and append method. Every evidence-type allowlist must make an explicit decision to accept v3 as an observation while preserving the stricter v3 attestation validator. Any path that currently calls the v2 validator directly must dispatch to the appropriate version-specific validator.
+
+### Existing test and CI entry points
+- Existing adapter mapping tests: `tests/test_surfcore_observation_mapping.py`.
+- Existing worker host tests: `tests/test_adapter_worker_host.py`.
+- Existing CSD observation-v2 integration tests: `tests/test_csd_observation_v2.py`.
+- Existing workflow `.github/workflows/csd-cognitive-slice.yml` explicitly path-filters these tests for both push and pull_request and also runs full test discovery. If a new dedicated file such as `tests/test_csd_host_attested_observation.py` is created, add it to both path-filter lists and ensure it is included in the executed discovery/full suite. A test file that is not path-filtered can change without triggering this workflow.
+
+## 11. Future locator retrieval and reversibility
+
+HMAC pseudonyms are intentionally irreversible. After Stage 1A, CSD alone cannot reconstruct a raw QQ message ID, Bilibili video ID, account ID or source URI from the pseudonym.
+
+This is the correct default for the cognitive event log, but it has a future integration consequence: any later authorized platform operation that must revisit or act on a specific external resource cannot reverse the CSD pseudonym. Such a capability would require a separate host-only encrypted locator vault (or a fresh platform discovery step), with:
+- encryption keys separate from identity pseudonymization and event-attestation keys;
+- explicit access policy and audit events;
+- no worker or model access to the vault by default;
+- no raw locator copied back into CSD events or ordinary logs;
+- recovery/backup and key-rotation design before production use.
+
+Do not add this vault in Stage 1A. Stage 1A remains read-only and one-way. This note prevents a later implementation from weakening the CSD privacy boundary just to make outbound actions convenient.
