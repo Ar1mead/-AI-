@@ -5,6 +5,7 @@ import unittest
 
 from qqbot_host.windows_service import (
     ERROR_CALL_NOT_IMPLEMENTED,
+    ERROR_GEN_FAILURE,
     ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
     SERVICE_CONTROL_INTERROGATE,
     SERVICE_CONTROL_STOP,
@@ -247,7 +248,7 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
         def body(signal, mark_running):
             mark_running()
             self.assertEqual(
-                api.handler(SERVICE_CONTROL_STOP, 0, None, None), 31
+                api.handler(SERVICE_CONTROL_STOP, 0, None, None), ERROR_GEN_FAILURE
             )
             self.assertTrue(signal.wait(0))
         with self.assertRaises(WindowsServiceError):
