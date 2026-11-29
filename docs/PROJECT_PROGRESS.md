@@ -3063,3 +3063,11 @@ No source/test changes or tests were performed in this audit.
 - Static GitHub source, test and Actions inspection only. No source/test files changed; no tests executed; no Actions dispatch/rerun; no Billing/payment changes.
 - Windows SQLite `SQLITE_READONLY` remains unresolved; require exact traceback, SQLite error code/name, and DB/sidecar paths before changing SQLite behavior.
 - The next permitted code work remains after owner-side Billing confirmation: implement the shared evidence resolver and focused tests first; then implement the reviewer DTO/alias boundary and recursive leakage tests; run focused suites before the Ubuntu/Windows matrix. Never mark an unexecuted test as passed.
+
+
+### Evidence resolver call-chain refinement — 2026-11-29
+- _validate_existing_evidence_history(db, ...) queries with the supplied connection but calls self.get_event(), which always reads via self._db. All current inspected callers use the store connection, so no current cross-connection failure is established; nevertheless, the invariant is not enforced. Future shared resolver must require db is self._db and db.in_transaction, or explicitly make get_event use the supplied connection.
+- The helper currently calls get_event() only for v1/v2 observation types. Existing wrong-type rows are skipped after chronology validation. evaluate_proposal() later integrity-reads each reference, but decision-history and _apply_decision() currently classify existence/type/sequence without an equivalent common read. The resolver should integrity-read every existing row before type classification so corrupt wrong-type evidence fails as corruption, not as a clean wrong-type or missing reference.
+- get_event() already dispatches v1/v2 via _validate_event_local_shape(). evaluate_proposal() then redundantly calls v1-only _validate_observation() for both, creating the v2 false-rejection risk.
+- Recovery validates earlier events at their own replay boundary; do not describe this as Recovery wholly skipping observation validation. The inconsistency is at proposal/decision reference boundaries.
+- Required tests: valid v1/v2, missing semantics, clean wrong-type, corrupt wrong-type, corrupt observation, future chronology, and foreign/non-transactional connection rejection. No tests have run for these cases.
