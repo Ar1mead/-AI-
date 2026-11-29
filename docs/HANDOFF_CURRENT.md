@@ -1689,3 +1689,44 @@ The dirty state is therefore explained by five add/add paths with different blob
 - 本轮提交了四个代码/测试/CI 普通 fast-forward commits（`687343c`、`ad49fb6`、`4f2c927`、`bf1d101`）；没有 rebase、force-push 或 history rewrite。
 - 仅在现有 feature branch 上推进；PR #1 元数据未被更改。
 - 没有运行本地测试；所有通过结论均来自 Run #825 的 GitHub Ubuntu/Windows 实际运行日志。
+
+
+## Stage 1A continuation — live preflight checkpoint (2026-11-29)
+
+### Live repository state at this checkpoint
+- Active branch: `feature/csd-cognitive-memory-slice`.
+- Preflight code HEAD before documentation sync: `870e049833f6f5ffad26e44547acea3326edb5f4`.
+- Documentation-only progress commit just created: `10870489ddd69391f0587c710f7ba2cba43b67f9`. This advances the branch normally; no source/test/workflow file changed in that commit. Re-read the live branch ref before the next operation because this handoff update itself will add another documentation commit.
+- PR #1 was re-read before this documentation sync: Open / Draft / Unmerged, base=`main`, head branch=`feature/csd-cognitive-memory-slice`, mergeable=false/dirty. Do not merge, close, convert to Ready, retarget, rebase, force-push, rewrite history or sync fork.
+- Run #825 (ID `46250850820`) is the verified code checkpoint `bf1d1010e3352a8dcecefd34e474523aab78cb2f`: Ubuntu full discovery 655 tests / 21 skipped; Windows 655 tests / 6 skipped. The later changes through the preflight HEAD are documentation-only. Billing allowance remains unverified.
+
+### Stage 1A static implementation findings
+1. `adapters/platforms/surfcore/mapping.py::map_surfcore_record` accepts raw platform identifiers in worker DTOs and builds `observation_id` as plain SHA-256 over platform/account/record ID. The output is stable but dictionary-testable; it is not a pseudonymization boundary.
+2. The resulting `ObservationEvidence` retains `external_ref`, `source_ref`, optional `source_artifact_ref`, account, context, actor and parent references. URI-shaped source locators may embed the same raw IDs.
+3. `adapters/csd_mapping.py::observation_evidence_to_csd_event` copies those structured references into an Observation v2 payload and derives event/correlation IDs from adapter ID and observation ID. This is the direct raw-reference-to-durable-event path to replace for new ingestion; do not silently change legacy v2 semantics/history.
+4. `adapters/worker_host.py::WorkerHost` checks bounded response bytes, protocol conversion, and evidence platform/target against the adapter manifest/request. It does not currently inject identity key services, pseudonymize, attest, or append through a host-only CSD capability. Worker result metadata is bounded scalar data but is not itself an attestation.
+5. `AdapterManifest.observation_schema_versions` defaults to `(2,)`; CSD currently registers observation v1/v2. Stage 1A must add a distinct v3 family and explicitly integrate it across all observation-family allowlists, direct event reads, duplicate acknowledgement, projection dispatch and Recovery. The design contract's integration checklist is authoritative; do not stop after adding an event constant.
+6. Public `CognitiveMemoryStore.submit_event()` must reject v3 regardless of caller-supplied source, event ID prefix, adapter labels or copied metadata. The CSD append path must verify the complete canonical envelope through an injected narrow verifier. Direct reads, duplicate acknowledgement and Recovery must repeat verification, including historical key-version lookup. Legacy v1/v2 stay readable and explicitly unbound.
+
+### Recommended implementation sequence after the capacity gate
+- A. Add strict identity-key contracts and a purpose-separated HMAC implementation. Use unambiguous length-prefixed encoding, fixed protocol label, normalized allowlisted platform, bounded exact UTF-8 references, separate purpose domains, explicit key ID/version, and fail-closed unknown/missing key behavior. Do not expose raw key bytes through the provider API. Do not auto-generate replacement keys on startup.
+- B. Add host ingestion bound to a host-created request nonce and registered manifest. Validate response/manifest/platform/target before transforming. Pseudonymize account, conversation/video context, actor, resource/external, parent, source locator, source artifact and the worker's derived observation ID before constructing any durable CSD envelope. Ensure raw values are absent from event ID, correlation ID, source, payload, warnings, exception text, logs and model context. Keep bounded semantic fields and untrusted content unchanged.
+- C. Introduce a new `experience.observation_recorded.v3` host-attested event. Canonical attestation binds event metadata, host-selected source, registered adapter manifest, platform, host request nonce and full payload excluding only the MAC field. Use a separate domain-derived attestation key from the identity pseudonymization key.
+- D. Inject only a narrow verification capability into CSD. Add a host-only append facade/capability; do not reuse `internal=True` as the sole trust proof. Verify inside the append transaction and repeat the same event-local check during direct read, duplicate delivery and Recovery. Retain every historical attestation verification key version for as long as referenced events need replay; include key-version backup/restore in the recovery plan.
+- E. Explicitly add v3 to every evidence-family check identified in `docs/design/host-identity-pseudonymization-and-attested-observation-v1.md`, while dispatching to the strict v3 attestation validator wherever v2 validation is currently called. Preserve v1/v2 behavior and prove old history survives recovery.
+- F. Add adversarial tests for deterministic pseudonyms across provider instances, purpose/platform/key-version separation, delimiter/control/oversize rejection, no raw-reference leakage, transformation of plain-SHA observation IDs, valid/invalid attestation, public-submit forgery, changed envelope/payload, wrong manifest/nonce, invalid duplicate/direct-read/recovery paths, forged direct-SQL history, and legacy compatibility. Test that content is preserved as untrusted; do not assert personal information inside arbitrary content was scrubbed.
+
+### Explicit non-goals / safety limits
+- Stage 1A does not create canonical human/AI subjects or link QQ and Bilibili accounts; HMAC pseudonyms are purpose-scoped references, not person identity.
+- Attestation proves trusted host ingestion, not truth of platform content or real-world identity of an actor.
+- No preference/self-model revision, memory acceptance, goal change, Life Engine ranking, outbound platform action, or model call before pseudonymization.
+- No encrypted locator vault in Stage 1A. Because HMAC references are irreversible, any future targeted revisit/action requires a separate host-only encrypted vault or fresh platform discovery, with its own keys, ACL, audit and recovery design.
+- Do not claim arbitrary free-form content has been anonymized. Keep content untrusted; constrain adapter-controlled coverage notes so they do not echo raw identifiers.
+
+### CI and execution gate
+- Workflow `.github/workflows/csd-cognitive-slice.yml` path filters include `adapters/**`, `core/csd/**`, and the relevant test files for both push and pull_request. Stage 1A code/test pushes will request the Ubuntu/Windows matrix.
+- Preserve the agreed gate: around 2026-12-02, inspect Billing allowance and hosted-runner availability first. Until then, continue static analysis and documentation-only preparation; do not push Stage 1A runtime/test changes, dispatch or rerun the workflow. Run #825 proves runner allocation on that earlier date but does not reveal current included allowance.
+- This preflight changed no runtime source, tests or workflow and ran no tests. No new test is marked passed. The Windows SQLite `SQLITE_READONLY` report remains a separate unresolved local issue; wait for full traceback, SQLite error code/name and DB/sidecar path/metadata before touching WAL, `synchronous=FULL`, locks, retries or sidecars.
+
+### Next-window instruction
+Re-read `docs/PROJECT_PROGRESS.md` and this handoff, then verify live branch HEAD and PR #1 before work. If the Billing gate has not yet arrived or cannot be verified, continue static design review only. Once capacity is confirmed, implement Stage 1A in small, testable commits, first running focused identity/host-attestation/CSD suites and then the full Ubuntu/Windows matrix. Keep PR #1 Open / Draft / Unmerged with base `main` throughout.
