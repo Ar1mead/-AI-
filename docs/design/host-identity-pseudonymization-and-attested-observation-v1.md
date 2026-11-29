@@ -344,3 +344,39 @@ For each consumer, distinguish "is an observation event" from "is a cryptographi
 - Add a static or focused test ensuring every evidence consumer uses the version-aware dispatcher rather than hand-written v1/v2 type checks followed by a single-version validator.
 
 No source or test was changed in this audit. This is a code finding and test requirement only; do not claim the regression is fixed until implemented and executed.
+
+
+## 15. Exact observation-consumer wiring checklist — 2026-11-29
+
+A follow-up scan traced the concrete consumers in `core/csd/cognitive.py` and `core/csd/cross_episode_review.py`. Do not implement v3 by globally adding its constant to every `{v1, v2}` set. Each site has a distinct responsibility.
+
+| Code location / current behavior | Required v3 treatment |
+|---|---|
+| `_validate_event` event-family allowlist and v2 dispatch (around lines 510–527) | Keep public v3 rejection. Add a separate host-authorized v3 schema branch; never authorize by `internal=True` alone. |
+| `_validate_existing_evidence_history` (around 552–576) | Preserve backward-sequence check; dispatch existing observation through `get_event`/the common version-aware verifier, including v3. |
+| `_validate_decision_event_history` (around 713–739) | Current evidence loop checks type and chronology using SQL rows but does not load/verify observation events. For any accepted/accepting outcome, resolve each extant observation through the common verifier; keep missing evidence semantics unchanged. |
+| `_validate_decision_event` (around 1907–1926) | Same gap in the decision-local validator: SQL type check alone is insufficient for v3. Verify the actual historical event and enforce chronology before an accepted decision is considered valid. |
+| `_evaluate_grounded_claims` (around 1545–1557) | Current `get_event` read is a useful integrity boundary; replace hand-written v1/v2 shape branch with the common dispatcher. v3 content remains untrusted and only becomes admissible as source evidence after attestation verification. |
+| `evaluate_proposal` ordinary path (around 2261–2272) | Fix the confirmed bug: it permits v1/v2 event types but always invokes v1 validator. Dispatch v1 and v2 correctly; add v2 ordinary proposal regression. Add v3 only through the common verifier. |
+| `_apply_projection_event` (around 1714–1718) | Projection replay may accept v3 only after Recovery has verified its attestation; still validate the v3 schema here as defense-in-depth, without signer/network/model calls. |
+| `recover` known-event allowlist and replay loop (around 3000–3033) | Add v3 family and invoke the same MAC verifier for every v3 event before projection. Rebuild and validate host nonce uniqueness from durable history. |
+| `cross_episode_review._resolve_reference_bundle` (around 219–249) | `store.get_event` already provides the direct-read integrity boundary; expand the observation family only alongside common verification. Add an explicit v3 provenance projection allowlist that cannot accidentally expose identity pseudonyms or raw locator fields to the reviewer/model. |
+| `cross_episode_review._build_review_snapshot` (around 498+) | Proposal event read remains normal CSD integrity path. Ensure source observations have been verified by the resolver; snapshot provenance for v3 must contain only host-approved non-identifying metadata, not HMAC refs or raw locators. |
+
+### 15.1 Important distinction: event existence vs trusted evidence
+
+- Chronology and event-family membership are necessary but not sufficient.
+- Every observation used to support an accepted memory/decision must pass version-aware event validation. For v3, this includes MAC verification using the event's historical key version.
+- Missing evidence may retain the current `needs_more_evidence` / rejected behavior; a present but invalid or unverifiable v3 event is corruption/untrusted input and must fail closed, not be silently downgraded to missing evidence.
+- Rejected decisions may record why evidence was disallowed, but they must not use invalid v3 content to support any accepted state.
+- Keep legacy v1/v2 readable and classified as legacy/unattested. Their compatibility must not be misrepresented as cryptographic host attestation.
+
+### 15.2 Test placement and required cases
+
+- `tests/test_csd_observation_v2.py`: add the missing ordinary proposal -> v2 evidence -> `evaluate_proposal` regression next to the existing grounded v2 test. Existing test coverage confirms grounded v2 use, not ordinary v2 decision use.
+- `tests/test_csd_cognitive.py`: add accepted decision-history tampering/forgery tests proving SQL event-type membership alone cannot authorize v3; ensure chronology and verifier are both enforced.
+- Add focused v3 suite (new `tests/test_csd_observation_v3.py` or equivalent) for public-submit rejection, host append, direct read, duplicate, Recovery, nonce reuse, key rotation/historical key resolution, and invalid/tampered MAC.
+- `tests/test_csd_cross_episode_review.py`: add v3 source evidence review coverage, including that reviewer snapshots never contain account/context/actor/parent pseudonyms or source URI locator pseudonyms.
+- Run a static audit/test asserting all observation evidence consumers route through the shared dispatcher. This should fail when a future consumer adds a v3 event-type check but omits attestation verification.
+
+No runtime code or tests were changed in this audit. These are implementation requirements, not passing test results.
