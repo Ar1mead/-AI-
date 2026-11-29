@@ -411,3 +411,47 @@ A static read of `adapters/contracts/observation.py`, `adapters/worker_protocol.
 - Replace free-form worker warning/error forwarding on the v3 ingestion path with host-authored allowlisted codes; do not retain unknown worker strings. Result metadata and coverage notes must either be excluded from the v3 durable/reviewer projection or mapped through an explicit host-approved schema.
 - Add tests with distinctive raw sentinel strings in request IDs, target refs, evidence refs, warnings, error details, result metadata and coverage notes. Assert that none appear in v3 event envelope/payload, reviewer input, logs, telemetry or diagnostics; assert that the expected host-authored error code remains.
 - These findings are static. No runtime or test changes were made, and no test was run.
+
+
+## 17. Cross-episode reviewer snapshot: transitive identifier leak and v3 projection contract
+
+### 17.1 Confirmed transitive identifier path
+
+Static tracing found that the v2 event identifier is not an independent harmless label:
+
+- `adapters/platforms/surfcore/mapping.py::map_surfcore_record` derives `observation_id` as SHA-256 over `platform\0account_ref\0record_id`.
+- `adapters/csd_mapping.py::observation_evidence_to_csd_event` forms the durable event ID as `observation:{adapter_id}:{observation_id}`.
+- `core/csd/cross_episode_review.py::_source_evidence` currently includes the source `event_id` in each source record and includes `evidence_event_id` in each evidence span.
+- The review snapshot also passes the original nested historical `claim` object, which contains evidence-span event IDs, plus `proposal_id`, `proposal_event_id`, `claim_id`, and deterministic `claim_digest` fields. The source record additionally carries `event_type`, `sequence`, `occurred_at`, and `source`.
+
+Therefore removing `account_ref`, `context_ref`, `actor_ref`, and `parent_ref` from the top-level observation payload is insufficient. A derived `observation_id`, CSD event ID, correlation ID, claim evidence reference, or digest may remain a stable/linkable surrogate. The v3 reviewer boundary must be tested transitively over the complete serialized provider input, including nested claims and evidence spans.
+
+### 17.2 Separate v3 review projection; preserve v2 snapshots
+
+Do not change the existing v2 review-input contract or rebuild old v2 review digests with a new shape. When v3 source observations are present, build a separate explicit v3 projection with a distinct review contract version. Do not pass the v3 event or payload mapping directly into the existing v2 `_source_evidence` provenance tuple.
+
+The v3 provider input should use only review-local aliases and allowlisted semantics:
+
+- Assign each source a deterministic-within-this-snapshot alias such as `source-01`, ordered by historical sequence. The alias is scoped to one review snapshot only; it is not persisted, derived from a CSD/event ID, or reused across reviews.
+- Rewrite every claim evidence reference to the corresponding review-local source alias. Do not include original event IDs in `source_evidence`, evidence spans, nested claims, support/counter references, or diagnostics.
+- Construct claims from an explicit field allowlist (claim text plus quoted text and validated Unicode-codepoint start/end offsets). Do not pass the original claim mapping wholesale. Omit internal memory/proposal/decision/event IDs, claim IDs, source-event ID arrays, and stable claim digests from provider context unless a later reviewed requirement proves one is essential; if needed, replace it with a snapshot-local alias.
+- Construct source records from an explicit allowlist. Initial candidate fields: snapshot-local source alias, allowlisted platform enum, allowlisted observation-kind enum, modality enum, content-origin enum, and the untrusted source content. Coverage may expose only validated structural completeness/range values if the reviewer task requires them. Do not include free-form coverage notes.
+- Exclude observation IDs, adapter IDs/versions, event IDs, correlation IDs, event source strings, source sequence numbers, event occurrence/receipt timestamps by default, content digests, external refs, source refs, source-artifact refs, account/context/actor/parent refs, and any pseudonym/key metadata. Do not expose raw request/target refs or worker metadata.
+- Do not send a raw or pseudonymized source URI locator. The reviewer can cite only the snapshot-local source alias and text offsets.
+
+The candidate statement/scope/reasoning and the actual source content remain untrusted text. This structured-reference boundary does not claim to detect or redact identifiers that occur inside the source content itself; the content must remain marked untrusted and downstream prompt-injection/privacy policy still applies.
+
+### 17.3 Required transitive non-leak tests
+
+Create a v3 cross-episode fixture whose raw sentinel values are deliberately distinct for account, context, actor, parent, external/resource URI, source URI, source-artifact URI, request ID, target ref, observation ID, event ID, correlation ID, adapter ID, and worker warning/metadata strings.
+
+Inspect the complete canonical serialized object passed to the reviewer/provider (not a shallow field list and not only `repr` of selected provenance). Assert:
+- none of the raw sentinel values or their host pseudonym outputs appear anywhere in the serialized reviewer input;
+- no stable CSD event/claim/proposal identifier or content digest is passed where a snapshot-local alias suffices;
+- every evidence span resolves through a snapshot-local source alias and its quote/offset still matches the immutable source content;
+- repeated source use within one snapshot resolves to the same local alias, while a new review snapshot does not expose a durable cross-review alias;
+- v2 review snapshots and their historical digests remain byte-for-byte compatible.
+
+### 17.4 Current implementation status
+
+This is a confirmed static data-flow finding and a v3 design requirement only. No runtime projection or tests have been implemented. The existing v2 reviewer path still passes the v2 provenance fields and nested claim evidence identifiers described above; do not claim that current review input already satisfies the v3 privacy boundary.
