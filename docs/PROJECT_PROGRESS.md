@@ -2780,3 +2780,12 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Static pass-through finding: `response_to_observation_result()` copies worker warnings unchanged; `WorkerHost.observe_with_metadata()` returns result metadata unchanged; coverage notes remain free-form strings. These values are not safe merely because count/length/type bounds pass. The v3 host path must discard/map worker free text to host-authored allowlisted codes and use an explicit metadata projection.
 - `WorkerHost` request_id correlation and adapter/platform/target matching are not host proof. Caller request_id cannot replace the host-generated nonce or MAC.
 - No runtime/test files changed and no tests ran. See design §16 for the exact follow-up contract and sentinel-string test matrix.
+
+
+## Cross-episode transitive identifier audit — 2026-11-29
+
+- Followed the actual identity derivation: SurfCore observation_id = plain SHA-256(platform/account_ref/record_id); CSD event_id = `observation:{adapter_id}:{observation_id}`. These identifiers are stable/linkable and cannot be treated as harmless labels.
+- The current cross-episode review snapshot exposes the source event_id in `source_evidence`, evidence_event_id in evidence spans, and passes nested historical claim objects (which include event IDs) plus proposal/claim identifiers and claim digests. It also passes event source/type/sequence/occurrence metadata. Therefore top-level account/context/actor/parent field removal alone is not sufficient.
+- Added design §17: a distinct v3 reviewer projection using per-snapshot local source aliases, explicit claim/source allowlists, and transitive serialized-input sentinel tests. Preserve existing v2 snapshot shape/digests for historical compatibility.
+- The v3 projection must exclude all stable CSD/event/claim/proposal IDs, raw and pseudonymized locators, identity pseudonyms, key metadata, adapter/request/target refs, worker warnings/metadata, and free-form coverage notes. Source content remains untrusted; this is not a claim that identifiers embedded in content are redacted.
+- Static only. No source/test edits or test execution. See design §17.
