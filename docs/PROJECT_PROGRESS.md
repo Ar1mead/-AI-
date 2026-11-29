@@ -1,3 +1,13 @@
+## Windows SCM lifecycle failure-path follow-up — 2026-11-29 (second pass)
+
+- Static review identified two confirmed implementation risks. First, `publish()` mutated the shared in-memory SERVICE_STATUS before SetServiceStatus succeeded, allowing INTERROGATE to re-publish a state SCM had rejected. It now builds a candidate structure and commits the in-memory snapshot/state only after the API accepts it. Second, dispatcher failure could be masked by a simultaneous stop-event CloseHandle failure; the dispatcher error is now preserved as the primary exception with cleanup failure chained. A follow-up guard also prevents final cleanup from masking a service-body/callback failure.
+- The in-memory interrogation snapshot now begins at SERVICE_START_PENDING, matching SCM's state before ServiceMain's first status report.
+- Added fake-API regression cases for CreateEvent failure, handler registration failure, SetServiceStatus RUNNING failure and last-confirmed-state preservation, STOP_PENDING publication failure, repeated STOP idempotence, dispatcher failure plus CloseHandle failure, service-body failure plus CloseHandle failure, and retry after a native CloseHandle failure. Existing unexpected-exit and timeout boundary cases remain.
+- Source commits: `31bcec1d21cd8163023c6d51f6a7b8fc8944df3e`, `ebceda2b276611ecc8af3796fefe7689ecc54e90`, `87e26c0d62935c46b7668d0f4cec94ccf6cb3f22`. Test commits: `6f73550388ab44ba59228c0c1667668b29a357c6`, `b02e23eb228a3f1431b45470fdb76fc99dda4496`, `e072859bf951e14fb08da1d2585996495fafd152`, `b85cd7bf8f7a205f03ac358e93de78cdc60e81b8`, `e541c054ada32b3b63c4a5871b6f3bf9a06a213e`.
+- **Not executed:** these committed tests have not run in a full repository checkout or under CPython 3.12; no native Windows SCM/ABI execution has occurred. No Actions dispatch/rerun was made. The workflow still does not compile or execute `qqbot_host/**` or `tests/test_windows_service.py`, and its path filters do not include them. Existing Run #828 is only an earlier baseline and does not cover this work.
+- The current failure mapping intentionally reports service-specific failure if any callback/body/cleanup failure was recorded, even if a later cleanup attempt succeeds. A STOP_PENDING SetServiceStatus failure now causes the stop handler to return ERROR_GEN_FAILURE and the eventual STOPPED status to report failure.
+- Remaining native concerns: test the ctypes callback ABI and SERVICE_STATUS layout on Windows 11; verify SCM behavior when event signalling fails; validate bounded shutdown/checkpoint progress and service account/ACL/DPAPI behavior. No production Host composition, CSD, keys, Worker, Named Pipe, or remote Reviewer integration exists.
+
 # Project Progress Ledger
 
 > Repository: `Ar1mead/QQBOT`  
