@@ -1605,3 +1605,27 @@ The dirty state is therefore explained by five add/add paths with different blob
 - 仅静态读取；没有改源代码或测试，没有运行本地测试，没有 dispatch/rerun，没有更改 PR 状态或历史。
 - 下一步仍先在 2026-12-02 左右核对 Billing 与 runner capacity。容量确认后，只修改三个目标文件，先跑两个专项 unittest，再跑完整 Ubuntu/Windows matrix；只有真实执行步骤和结果可见才记录通过。
 - 本轮 Project Progress 更新提交：`360aa059dececfc8e83ce63c5b582b70519befc8`。本交接文档本次单独提交；最终分支 HEAD 以写入后实时 PR head 为准。
+
+
+## Live continuation checkpoint — 2026-11-29 (GitHub write-path capability audit)
+
+### 当前状态
+- PR #1 实时状态：Open / Draft / Unmerged；base=`main`；head=`feature/csd-cognitive-memory-slice`。
+- 本轮审计开始时 live head：`0006f2115101a30fbb690d2c145feea230b7d6fb`。文档提交后应以重新读取的 PR head 为最终值。
+- 已确认 GitHub 连接器提供 `update_file` / `create_file`，可以直接通过 GitHub Contents API 写文件；因此“必须先克隆仓库才能修改”并不成立。当前本地执行环境仍无法解析/访问 `github.com`，所以不能在该环境中正常 clone 和运行本地测试。
+
+### Actions 安全边界
+- 已读取 `.github/workflows/csd-cognitive-slice.yml`。push path filter 命中 `adapters/**`、`tests/test_worker_windows_handle_cleanup.py`、`tests/test_worker_windows_launch_plan.py`；这些代码/测试文件直接提交会触发 Ubuntu/Windows matrix。
+- `docs/**` 不在该 workflow 的 push path filter 中，因此本轮只更新项目文档，不会命中这条 workflow 的 push 路径。
+- 对 live head `0006f2115101a30fbb690d2c145feea230b7d6fb` 查询 workflow runs 返回空列表；该 reader 仅返回 PR-triggered runs，不能据此断言没有 push runs。
+- Billing 和 hosted-runner capacity 仍未验证。容量确认前不提交命中 workflow 的源代码/测试，不 dispatch、不 rerun。
+
+### 三个待修项（仍未修复）
+1. `tests/test_worker_windows_handle_cleanup.py` 两个 job/process close-failure 测试补 mock 对应模块的 `ctypes.get_last_error`（`return_value=5, create=True`），并保留现有 `WinError` mock。
+2. `adapters/worker_backends/windows_launch_plan.py` 分开 resolved target path 与 lexical metadata path：resolved 文件路径与 realpath 结果比较；metadata 仍按 lexical abspath 校验。不得放宽 lstat、逐段 symlink/reparse、regular-file、root containment、manifest digest 检查。
+3. `tests/test_worker_windows_launch_plan.py` 增加模块局部 path-proxy 归一化回归测试；禁止 patch 全局共享的 `os.path`。
+
+### 本轮执行边界
+- 本轮只重新读取文件、检查 PR/Workflow filter，并确认 GitHub 远程写工具可用；未修改源代码或测试，未运行测试，未 dispatch/rerun，未改变 PR 状态或分支历史。
+- 没有任何测试被标记为通过。SQLite readonly 问题仍独立待证据，不改 WAL/`synchronous=FULL`，不加猜测性 retry/锁，不删除 sidecar。
+- 下一步：先确认 Actions Billing 与 Runner 容量；确认后再实施三个窄范围代码/测试修复并执行真实验证。若本地执行环境仍不可用，再评估安全的远程验证方案，但不得绕过 Actions 容量门槛。
