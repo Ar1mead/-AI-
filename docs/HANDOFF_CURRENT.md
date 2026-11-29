@@ -1789,3 +1789,35 @@ Read design section 15. Additional exact wiring requirements discovered:
 **Repository safety incident / correction:** During this turn one update_file call omitted branch and created the new design document on main. This was immediately removed with a normal delete commit fcec18df8c776216d0834e9a4d7d911f217102e2; no force-push or history rewrite occurred. The design section 15 was then committed on feature/csd-cognitive-memory-slice as 4325f6d08a27c006e339406dede16275c6f95a5a. Progress update is d1f5fa56085921e328f258518b2a23c6bdf79dc1. Before next action, verify that main's tree no longer contains this design file and that the feature branch contains section 15. Do not conceal this correction.
 
 No runtime/test/workflow changes; no tests run. The 2026-12-02 Billing/hosted-runner gate still applies.
+
+
+## Current-window handoff — 2026-11-29
+
+### Verified repository state
+- Repository: `Ar1mead/QQBOT`.
+- Active branch: `feature/csd-cognitive-memory-slice`.
+- Live branch HEAD at this checkpoint: `d191b09050481ea78b1614de324a8cdcad804956`.
+- PR #1: Open / Draft / Unmerged; base `main`; head `feature/csd-cognitive-memory-slice`. Keep exactly this lifecycle/target state.
+- The design file `docs/design/host-identity-pseudonymization-and-attested-observation-v1.md` is present on the feature branch and absent from `main` (main contents lookup returned 404). The earlier accidental main write was corrected with an ordinary delete commit; no force-push/history rewrite occurred.
+
+### Current technical findings — not yet fixed
+1. **Ordinary v2 proposal validation defect:** ordinary proposal evaluation allows v1/v2 observation event types but calls the v1 exact-shape validator unconditionally. A provenance-complete v2 payload is therefore rejected. Add the v2 ordinary proposal -> decision regression and a shared version-aware dispatcher; do not loosen the v1 schema.
+2. **Decision-history trust gaps:** `_validate_decision_event_history` and `_validate_decision_event` currently rely on SQL event-type membership/chronology without resolving an extant observation through the common evidence validator. Accepted decisions must verify the actual observation, not just its event type.
+3. **Cross-episode review privacy:** v3 support requires a deliberate allowlist projection. Never pass account/context/actor/parent identity pseudonyms or source-URI locator pseudonyms to reviewer/model context.
+4. **v3 attestation integration:** one strict version-aware verifier must cover host append, direct reads, duplicate acknowledgement and Recovery. Public `submit_event()` must reject v3; `internal=True` is not host proof. Recovery must verify historical-key MACs and nonce uniqueness without calling signer, adapters, models, network or platform APIs.
+5. **Nonce/key/privacy requirements:** host-generated >=128-bit CSPRNG nonce; exact signed-envelope retry only is idempotent; different events cannot reuse nonce. Identity and attestation keys/purposes remain separated, canonical envelope is versioned, historical attestation keys resolve for verification, raw refs and free-form worker diagnostics never leak into model/log/telemetry/event metadata.
+
+### Execution and safety gate
+- Latest known passing full matrix is Run #825 for code checkpoint `bf1d1010e3352a8dcecefd34e474523aab78cb2f`: Ubuntu 655 discovered / 21 skipped; Windows 655 discovered / 6 skipped. This is historical evidence for that checkpoint, not proof of current branch code or current runner capacity.
+- Do not push changes under runtime/test paths, dispatch or rerun Actions until the agreed Billing/hosted-runner capacity check around 2026-12-02. Continue static review and docs-only preparation before then.
+- No runtime source, tests or workflow were changed in this documentation sync; no tests were run.
+- Windows SQLite `SQLITE_READONLY` remains independent and unresolved. Do not make speculative WAL/locking/retry changes.
+
+### Next window — required first actions
+1. Re-read `docs/PROJECT_PROGRESS.md`, `docs/HANDOFF_CURRENT.md`, and design sections 12–15.
+2. Re-fetch live branch HEAD and PR #1; do not rely on this recorded SHA if GitHub has advanced.
+3. If still before the capacity gate or Billing/runner availability cannot be verified, continue static review/test-fixture planning only; do not push runtime/test changes.
+4. Prioritize precise regression design for ordinary v2 proposal evaluation and decision-history observation revalidation. Then inspect v3 DTO field bounds and exact cross-episode snapshot shape without inventing unsupported limits.
+5. At the capacity gate, inspect Billing and a real workflow job's runner allocation/steps. Only after capacity is confirmed should implementation begin in small commits, with focused tests first and then the full Ubuntu/Windows matrix.
+6. Keep PR #1 Open / Draft / Unmerged with base `main`. Every GitHub file write/delete must explicitly set `branch: "feature/csd-cognitive-memory-slice"`.
+
