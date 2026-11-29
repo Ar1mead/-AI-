@@ -1227,3 +1227,12 @@ The SCM control callback and service body run on different threads. The callback
 The service-main wrapper MUST inspect `running_marked` and `stop_requested` while holding the same lifecycle lock used by the control callback. This makes the body wait for the callback to finish publishing its stop transition before deciding whether its return was requested. A STOP that arrives only after the body has already returned remains an unexpected exit. The focused regression must exercise a callback thread distinct from the service-body thread; fake synchronous callback invocation alone does not cover this race.
 
 This is a lifecycle-shell hardening only. It does not validate the native Windows callback ABI, SCM scheduling, service installation, service identity, ACLs, DPAPI, or production Host composition.
+
+
+### 33.5 Callback failure recording and terminal status
+
+The SCM control callback and service-main finalizer share the `callback_errors` collection. Recording callback exceptions outside the lifecycle lock permits a woken service body to race ahead and compute a successful terminal status before a failed `SERVICE_STOP_PENDING` publication is recorded.
+
+The complete control-handler decision and its exception recording MUST occur while holding the lifecycle lock. The service-main finalizer MUST read `callback_errors` and publish `SERVICE_STOPPED` while holding that same lock. The lock is reentrant because `publish()` also serializes status updates. This ensures a failed STOP_PENDING update is reflected in the terminal service-specific failure status before the callback releases the lock.
+
+A focused regression pauses a failing STOP_PENDING callback after the body wakes and returns, then verifies that SERVICE_STOPPED still reports service-specific failure. This remains fake-API concurrency coverage only; native SCM scheduling and callback ABI require Windows 11 validation.
