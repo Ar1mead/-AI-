@@ -1427,3 +1427,103 @@ Section 3.31's review-set contract requires an explicit round boundary; proposal
 The implementation sequence in §3.21 remains binding: Stage 1A → Stage 1B → Stage 1C → Stage 2 → Stage 3 → Stage 4. Decision-time evidence revalidation, complete review-set adjudication and accepted preference/interest/self-model revision reducers are Stage 4 work. They must not start ahead of canonical subject binding, trusted interaction-choice attestation, and subject-bound Motivation/Goal/candidate records.
 
 **Status:** Run #825 passed; Stage 1A source implementation has not started. Billing allowance remains unverified. This section is a static preflight and does not change any runtime capability.
+
+
+## 3.35 Shared observation-evidence validation for the existing memory decision path — design contract (2026-11-29)
+
+This section specifies a correctness repair for the already-existing ordinary memory proposal/decision path. It is **not** the future Stage 4 cross-episode preference-revision adjudicator. Keep the broader identity/revision order Stage 1A → 1B → 1C → 2 → 3 → 4 unchanged.
+
+### A. One transaction-aware resolver
+
+Implement one CSD-owned helper used by:
+- ordinary `evaluate_proposal()` when evaluating `PROPOSAL_EVENT` evidence;
+- `_validate_decision_event_history()` when reading/validating a durable memory decision;
+- `_apply_decision()` when applying the decision projection during append/replay.
+
+The helper must operate on the caller's active SQLite transaction/read snapshot. It must not open a second, potentially different snapshot or duplicate subtly different validation logic. Prefer an internal transaction-local event-integrity read primitive shared with `get_event()`; avoid recursive public API calls that change transaction boundaries.
+
+For each referenced event, resolve the row at the decision/proposal historical prefix and apply these checks in order:
+
+1. Resolve the exact event row and sequence. The event must precede the decision event (or the proposal evaluation boundary as applicable).
+2. Verify event-envelope integrity: event identity, event type, source/correlation constraints, canonical payload serialization, payload digest and envelope digest using the same authoritative logic as normal CSD reads.
+3. If the event type is `experience.observation_recorded.v1`, invoke the strict v1 payload validator.
+4. If the event type is `experience.observation_recorded.v2`, invoke the strict v2 payload validator.
+5. If the event exists but is another event type, classify it as wrong-type only after validating that event's own envelope and event-local schema. Do not attempt to parse an arbitrary event as an observation.
+6. If the row exists but its envelope, payload, canonical form, identity or event-local schema is corrupt, fail closed with an integrity error. Never convert corruption into a missing-evidence result.
+
+### B. Explicit evidence outcomes
+
+The resolver must preserve distinct internal outcomes rather than collapsing all failures into an exception or a missing reference:
+
+- `valid_observation_v1`
+- `valid_observation_v2`
+- `missing` — no referenced event row exists at the required boundary.
+- `wrong_type` — an intact, schema-valid event exists but is not an observation event.
+- `malformed` — an event's local schema is invalid.
+- `corrupt` — event/payload integrity or canonical serialization fails.
+- `unattested` — observation content is structurally valid but has no verified Host attestation. Legacy v1/v2 events remain untrusted; this status must not be upgraded from caller-supplied source strings or provenance fields.
+
+The exact exception/result representation may follow existing CSD conventions, but the semantic distinctions above are mandatory. In particular, malformed/corrupt existing evidence is never equivalent to a missing row.
+
+### C. Decision semantics
+
+- Preserve the current legitimate missing-evidence semantics for `needs_more_evidence` and `rejected`; other outcomes cannot rely on a missing observation.
+- A `rejected` decision may retain a missing or wrong-type reference as the reason for rejection only after any existing referenced event has passed its own event-envelope and event-local validation.
+- Valid v1/v2 observations may continue to serve as ordinary untrusted source evidence where the existing memory policy allows them. Their `unattested` classification must remain explicit; it does not establish canonical account/actor identity or authorize identity-bound preference revisions.
+- A valid v2 observation must never be sent to the v1-only validator.
+- The same evidence rules must apply at ordinary evaluation, durable decision reads, decision append validation, projection application and Recovery. Sequential Recovery's existing event-by-event validation remains required and is not replaced by this helper.
+
+### D. Required regression matrix
+
+After the Actions/Billing gate opens, add focused tests for:
+- ordinary memory proposal + valid v2 evidence (positive);
+- ordinary memory proposal + malformed v2 evidence (negative);
+- decision history and `_apply_decision()` each revalidate intact v1 and v2 evidence;
+- altered payload digest, altered envelope digest, non-canonical payload and invalid observation schema fail closed at both decision boundaries;
+- missing evidence is preserved only for `needs_more_evidence` / `rejected`;
+- wrong-type evidence is distinguished from missing evidence, and an intact wrong-type event may only be retained by a rejected outcome;
+- corrupt existing evidence is never downgraded to missing, including when the decision outcome is `rejected`;
+- transaction/snapshot tests prove all references are resolved against one consistent historical prefix.
+
+No implementation or tests are claimed by this design section.
+
+## 3.36 Reviewer-only DTO and snapshot-scoped aliases — design contract (2026-11-29)
+
+### A. Provider-visible allowlist
+
+The reviewer must receive a dedicated semantic DTO, not the persisted claim mapping or a lightly filtered copy of it. The provider input must not contain:
+- proposal, claim, memory, decision, event, observation, adapter, account, actor, context or artifact IDs;
+- external/source/artifact references, raw platform identifiers or URLs that can embed them;
+- stable content/claim digests or other deterministic cross-call correlators;
+- persistent event sequence numbers, exact timestamps or source lineage keys unless a separately reviewed semantic need justifies a coarse, non-linkable representation.
+
+Preserve only bounded semantic content required for review: candidate statement/scope/exclusions/uncertainty, claim text, quoted text and validated locator meaning, modality, and carefully coarsened provenance/chronology. The reviewer receives no CSD store handle, key provider, alias map, action capability or platform credentials.
+
+### B. Alias scope and deterministic reconstruction
+
+- Give each proposal snapshot its own alias namespace. The same canonical source/claim reused by two proposals must not produce a provider-visible join key across those proposals.
+- Within one exact historical snapshot, the alias assignment must be deterministic so the same snapshot can be reconstructed for integrity checks and Recovery.
+- Alias derivation must be Host-only and bound to the snapshot namespace; coordinate key/version retention with the identity-key custody contract so key rotation does not make historical review validation impossible.
+- The canonical-ID ↔ alias mapping exists only in the trusted Host's transient in-memory snapshot. It must never be serialized into provider input/output, durable review records, diagnostics or logs.
+- Positional labels such as `source-01` are not sufficient by themselves unless a separately enforced snapshot namespace makes them unlinkable across proposals.
+
+### C. Provider output and durable audit boundary
+
+- The provider may return only aliases present in the exact current snapshot and the bounded review decision fields.
+- The Host validates each alias, resolves it through the in-memory mapping and rejects unknown, duplicate, cross-snapshot or type-confused aliases.
+- Durable CSD review events must not persist canonical proposal/claim/source/observation IDs, external references, alias-to-canonical mappings or raw model input. Persist only the minimum CSD-owned audit binding and the normalized advisory opinion.
+- The durable binding must be sufficient for event-local validation and Recovery to reconstruct the exact historical proposal snapshot without copying the alias map into the event. Any retained sequence/digest metadata must be justified as internal integrity metadata and must not be exposed to the model; avoid stable hashes that become cross-call correlators.
+- Reviewer ID/version remains attribution only. It is not proof of provider invocation, reviewer independence or a trusted review round. Keep the separate review-round/attested-invocation requirements in §3.31–3.32.
+
+### D. Required regression matrix
+
+After the Actions/Billing gate opens, add tests that:
+- serialize the complete provider input and recursively assert absence of every durable ID/reference/digest class above, including nested claim/evidence data;
+- prove all claim/source/span relationships resolve through Host-local aliases;
+- reject aliases not present in the current snapshot and reject alias type confusion;
+- build two proposals sharing one source event and prove their aliases cannot correlate the shared source across proposals;
+- rebuild the same historical snapshot and prove alias assignment/digest validation is deterministic;
+- verify no canonical ID or alias map appears in provider output, persisted review events, logs or diagnostics;
+- verify Recovery validates the durable advisory opinion without persisting or reconstructing a model-visible canonical-ID map.
+
+No implementation or tests are claimed by this design section.
