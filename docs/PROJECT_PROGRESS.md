@@ -2765,3 +2765,10 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Re-inspected `core/csd/cross_episode_review.py::_source_evidence()`. Current v2 provenance projection includes fields such as `external_ref`, `source_ref`, and `source_artifact_ref`; these must not be copied into the v3 reviewer/model context because v3 versions may be identity/resource locator pseudonyms. v3 must have its own host-approved non-identifying metadata allowlist and tests that inspect the complete serialized review input, not merely selected fields.
 - No runtime or test files were changed and no tests were run in this continuation. Windows SQLite `SQLITE_READONLY` remains separate and unresolved; no WAL, synchronous, locking, retry, or sidecar changes are justified without the requested local traceback and filesystem diagnostics.
 - Stage 1A remains design-only. No v3 host attestation, nonce ledger, pseudonymization or CSD host-ingestion capability is implemented. No test is upgraded to passed by static review.
+
+
+## Documentation synchronization result — 2026-11-29
+
+- The continuation audit and handoff were committed on the explicit feature branch. Initial progress update: `86801d96531ef3e04d28cc10535301b0fdfc2e61`; handoff update: `3cf10016ec2fb8b73f4642b25e381acb4e97ba57`.
+- The handoff update is the verified feature-branch tip at this checkpoint. PR #1 reports the same head and remains Open / Draft / Unmerged with base `main`.
+- These are documentation-only commits. They do not change the code checkpoint verified by Run #825 and do not trigger a claim of new runtime/test verification.
