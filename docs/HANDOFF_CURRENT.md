@@ -2129,3 +2129,12 @@ The next static pass confirmed the previously noted evidence-history gap at both
 - Future fix: one transaction-aware evidence helper shared by _validate_decision_event_history() and _apply_decision(), with historical sequence checks, authoritative event integrity/schema validation, v1/v2 dispatch, and explicit missing-evidence rules. A corrupt existing event must never be downgraded to "missing evidence".
 
 No source/test changes or tests were run. Continue documenting before code edits while Actions/Billing remains gated.
+
+
+## Final live-ref checkpoint for this work unit
+
+- Immediately before this handoff refresh, live branch HEAD was 973ff6a78c374830d44a7e16ed4b2602b1568f37 and PR #1 head matched it.
+- PR #1 was rechecked as Open / Draft / Unmerged, base main, head feature/csd-cognitive-memory-slice. GitHub reported mergeable=false; no merge/base/history operation was attempted.
+- The 12 commits since 6694ed6a380151111f745f6c690c8e7ec15c0e8d changed only the three project documents; compare reported no source/test path changes.
+- Latest Actions run remains #825 (success) on historical source head bf1d1010e3352a8dcecefd34e474523aab78cb2f. Docs-only changes do not match the workflow push/PR path filters. No workflow was dispatched or rerun.
+- This final handoff refresh is documentation-only. At the next window, read the live branch ref and PR head rather than assuming the pre-refresh SHA above is still HEAD.
