@@ -1887,3 +1887,13 @@ Exact ordinary v2 proposal and decision-history tamper fixture details are now i
 - QQ content is capped at 16,000 code points by its current policy; SurfCore mapper allows 256,000 Python characters; Bilibili mapper still accepts non-empty raw identity/resource refs. Journal default file cap is 64 MiB and page size max 500. Journal is local JSONL only and is not wired into CSD host attestation.
 - Design §19 now records these facts and explicitly leaves v3 raw-ref/envelope/nonce/key-ID limits unresolved pending authoritative upstream limits. Do not guess field lengths or treat characters as UTF-8 bytes.
 - No code/test changes or test execution.
+
+
+## Host attestation path audit — required next work
+
+- Verified actual tree and code: no v3 attestation signer, keyring, event type, verifier or host append API exists. Current WorkerHost produces only v1/v2 observation results and worker metadata.
+- CognitiveMemoryStore.submit_event() uses internal=False and its event allowlist is v1/v2 only. _validate_event(internal=True) is used for CSD-authored decision events; it is a boolean process-local bypass, not host proof. Do not reuse it for host observation attestation.
+- get_event() verifies ordinary unkeyed hashes/canonical JSON/event-local schema; these do not authenticate writer identity. Duplicate ack goes through get_event() first. Recovery replays after ordinary hash/schema validation but has no attestation keyring/MAC verification.
+- core/csd/store.py is the generic legacy store, not the typed cognitive-memory event store. V3 must not be routed through that generic API.
+- Design §20 specifies a single pure verifier and its required use in host append, duplicate acknowledgement, direct read and Recovery. Recovery must use read-only historical-key verification only and must never invoke signer/adapter/model/network/platform. Exact envelope retry retains the original nonce/MAC; a distinct event needs a fresh >=128-bit host CSPRNG nonce, with transactional uniqueness enforcement.
+- No source/test code changed; no tests or Actions ran. Continue design/contract audit only until the planned Actions Billing/Runner check.
