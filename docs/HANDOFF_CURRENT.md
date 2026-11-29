@@ -1681,6 +1681,6 @@ The dirty state is therefore explained by five add/add paths with different blob
 6. PR #1 必须保持 Open / Draft / Unmerged、base=`main`。不 merge、不关闭、不转 Ready、不改 base、不 rebase、不 force-push、不重写历史。
 
 ### 本轮操作边界
-- 本轮提交了三个代码/测试/CI 普通 fast-forward commits（`687343c`、`ad49fb6`、`4f2c927`、`bf1d101` 共四个依次提交）；没有 rebase、force-push 或 history rewrite。
+- 本轮提交了四个代码/测试/CI 普通 fast-forward commits（`687343c`、`ad49fb6`、`4f2c927`、`bf1d101`）；没有 rebase、force-push 或 history rewrite。
 - 仅在现有 feature branch 上推进；PR #1 元数据未被更改。
 - 没有运行本地测试；所有通过结论均来自 Run #825 的 GitHub Ubuntu/Windows 实际运行日志。
