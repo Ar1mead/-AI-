@@ -1677,9 +1677,11 @@ The dirty state is therefore explained by five add/add paths with different blob
 1. 开始先重新读取本文件与 `docs/PROJECT_PROGRESS.md`，并实时核对 branch HEAD、PR #1 和 Actions；不要把本 checkpoint SHA 当成永远最新。
 2. Worker cleanup / launch-plan 的 CI 阻塞已在 Run #825 解决，不要重复修复或把测试状态降回未验证。
 3. 单独保留 Windows readonly 数据库问题，等待用户提供 WorkBuddy 完整 traceback、SQLite error code/name、数据库和 sidecar 的实际路径/属性；不要用 CI 通过替代本地现场诊断。
-4. 恢复认知架构路线：先设计并测试 cross-episode 候选的 decision-time evidence revalidation；必须完整核对匹配 review event set，多个不一致意见时 fail closed。完成后再设计 CSD-owned、versioned preference/self-model revision event/reducer 与 Recovery tests。
-5. Pending proposal 与 advisory review 继续 shadow-only，不得改变 accepted identity、preferences、goals 或 Life Engine ranking。
-6. PR #1 必须保持 Open / Draft / Unmerged、base=`main`。不 merge、不关闭、不转 Ready、不改 base、不 rebase、不 force-push、不重写历史。
+4. 下一实现阶段是 Stage 1A：host-side identity-reference pseudonymization 与 host-attested Observation 写入边界。开始源代码/测试推送前，先在约 2026-12-02 核对 GitHub Billing allowance。Run #825 证明 2026-11-29 当时 Ubuntu/Windows hosted runners 实际分配并完成，但不能证明剩余额度或额度 reset。
+5. Stage 1A 静态预审发现：`adapters/csd_mapping.py` 当前会把 account/context/actor/external refs 原样写入 Observation v2；SurfCore mapper 只做 DTO 转换，不负责 pseudonymization；`WorkerHost` 没有 identity-key service；QQ Journal 的 HMAC 仅保护本地 journal，未接入 CSD host-attestation，也不是生产 identity provider。先设计并测试 key custody、domain-separated references、raw-reference non-leakage 和 host-only CSD append boundary。
+6. 严格遵循 Stage 1A → 1B → 1C → Stage 2 → Stage 3 → Stage 4。Decision-time evidence revalidation 与 preference/self-model revision reducer 属于 Stage 4，不得跳过 canonical subject binding、trusted interaction attestation 和 subject-bound Motivation/Goal/candidate records。
+7. Pending proposal 与 advisory review 继续 shadow-only，不得改变 accepted identity、preferences、goals 或 Life Engine ranking。
+8. PR #1 必须保持 Open / Draft / Unmerged、base=`main`。不 merge、不关闭、不转 Ready、不改 base、不 rebase、不 force-push、不重写历史。
 
 ### 本轮操作边界
 - 本轮提交了四个代码/测试/CI 普通 fast-forward commits（`687343c`、`ad49fb6`、`4f2c927`、`bf1d101`）；没有 rebase、force-push 或 history rewrite。

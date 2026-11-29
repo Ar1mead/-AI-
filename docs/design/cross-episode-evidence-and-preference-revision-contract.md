@@ -1399,3 +1399,31 @@ Section 3.31's review-set contract requires an explicit round boundary; proposal
 - This was a GitHub source/document/log inspection only. No local tests, Actions dispatch, rerun, source edits, or QQ operations were performed.
 - Windows SQLite `SQLITE_READONLY` remains unresolved. Preserve WAL and `synchronous=FULL`.
 - The existing 2026-12-02 Billing-first check remains the next gate before any additional test execution. PR #1 remains Draft / Open / Unmerged.
+
+
+## 3.34 2026-11-29 Run #825 verification and Stage 1A readiness audit
+
+### Stage 0 verification update
+- Run #825 (ID `46250850820`, head `bf1d1010e3352a8dcecefd34e474523aab78cb2f`) completed successfully on both hosted operating systems.
+- Ubuntu full discovery: 655 tests, `OK (skipped=21)`. Windows full discovery: 655 tests, `OK (skipped=6)`. All configured workflow steps succeeded.
+- This closes the execution-evidence portion of Stage 0: real hosted runners were allocated, focused steps ran, and the complete matrix completed. It supersedes older claims that the latest jobs failed before runner allocation.
+- GitHub Billing usage details are still not readable through the connected interface. Successful runner allocation is evidence of capacity at the time of Run #825, not proof of remaining included usage or a billing reset. No billing setting or payment method was changed. Keep the planned approximately 2026-12-02 Billing check before beginning another source/test push.
+
+### Stage 1A static preflight — current implementation boundary
+- `adapters/csd_mapping.py` copies `account_ref`, `context_ref`, `actor_ref`, `external_ref`, `parent_ref` and source references directly from `ObservationEvidence` into a durable public Observation v2 event. It performs no pseudonymization and does not distinguish raw identifiers from host-issued opaque references.
+- `adapters/platforms/surfcore/mapping.py` is a worker-safe pure DTO mapper. It validates non-empty references but accepts their values from the DTO; it neither owns a key nor proves that a reference was pseudonymized.
+- `adapters/worker_host.py` uses an injected `WorkerExecutor` and validates bounded worker responses. It has no identity-key provider, canonical subject resolver or host-attested CSD append boundary. The executor abstraction itself is not proof that a production OS sandbox is installed.
+- `integrations/surfcore-qq-journal/observation-journal.mjs` uses an injected HMAC key and directory-hardening callback to pseudonymize references inside its own local JSONL journal. It does not provision/custody the key, does not append host-attested CSD events, and is not integrated into the production SurfCore ingress. Reuse its domain-separation pattern only; do not treat the journal as the CSD identity service or a production key provider.
+- `core/csd/cognitive.py` currently supports the legacy public Observation v2 event path; there is no separate host-attested observation event family that can bind pseudonym/key-version metadata while rejecting forged public submissions.
+
+### Stage 1A implementation gate and scope
+- After the Billing check, Stage 1A is the next code slice. Keep the worker free of identity keys, canonical subject registry access and CSD database access. Raw platform references may exist only in a bounded transient worker DTO; the trusted host must pseudonymize them before durable CSD payloads, logs, diagnostics or model context.
+- Define an injectable host-only `IdentityKeyProvider` contract with explicit key ID/version, canonical unambiguous HMAC input encoding and purpose-separated domains for account, actor, conversation and resource references. Missing/mismatched key state fails closed. Do not put key bytes in CSD, Git, worker requests or model prompts.
+- Add a new versioned host-attested Observation event/API path. Public `submit_event` and caller-supplied `source` strings must not forge host attestation. Keep legacy Observation v2 history immutable and explicitly unbound; do not reinterpret old raw references as canonical subjects.
+- First focused test footprint should cover HMAC domain separation/canonical encoding/key-version validation/raw-value non-leakage/fail-closed behavior and CSD public-submit forgery/direct-read/Recovery validation. Add every new standalone test path explicitly to the workflow push and pull-request filters.
+- Do not create canonical user/AI subjects, link accounts, accept preferences, wire Life Engine ranking or change ASM permissions in Stage 1A. Those belong to later stages.
+
+### Correct implementation order
+The implementation sequence in §3.21 remains binding: Stage 1A → Stage 1B → Stage 1C → Stage 2 → Stage 3 → Stage 4. Decision-time evidence revalidation, complete review-set adjudication and accepted preference/interest/self-model revision reducers are Stage 4 work. They must not start ahead of canonical subject binding, trusted interaction-choice attestation, and subject-bound Motivation/Goal/candidate records.
+
+**Status:** Run #825 passed; Stage 1A source implementation has not started. Billing allowance remains unverified. This section is a static preflight and does not change any runtime capability.
