@@ -2864,3 +2864,13 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Billing: account-level Actions billing/usage could not be read through the available GitHub repository integration. Runner allocation is now demonstrated by #825, but included quota/billing balance and future availability remain unverified. Do not dispatch/rerun or make code/test changes until the user-provided Billing page is rechecked; do not add payment details or incur charges.
 - Workflow push/PR path filters exclude `docs/**`; this documentation-only update is not expected to trigger the CSD workflow. No manual dispatch/rerun was issued.
 - Remaining next work: (1) obtain/inspect external DSH/SurfCore composition or local runtime trace; (2) decide and implement a narrow Host composition + attested v3 ingress, explicitly preserving public v1/v2 as legacy/unattested or closing any unintended path; (3) add adversarial tests for direct v1/v2 bypass and warnings/metadata/coverage-note leakage; (4) then choose/pin Ed25519 dependency and Windows secret custody. Do not implement until Billing gate and real integration point are clear.
+
+
+## Follow-on CSD integrity audit — 2026-11-29
+
+- Extended static review to `CognitiveMemoryStore.submit_event()`, `_validate_event()`, `_validate_event_local_shape()`, `get_event()`, `_validate_decision_event_history()`, `_apply_decision()`, `_apply_projection_event()`, and Recovery.
+- v1/v2 public observation submission is structurally validated (v1 in projection application; v2 at _validate_event and projection), but neither is Host-authenticated. Hash integrity and schema validity do not prove authorized Host provenance. The v2 `untrusted: true` flag is caller-controlled data, not attestation.
+- v2 coverage notes are only constrained to non-empty strings; no privacy scrubber or allowlist exists. The v2 validator verifies shape/digest/timestamps/coverage consistency but not pseudonymization or source authenticity.
+- Direct read, duplicate acknowledgement and Recovery revalidate observation schema. However `_validate_decision_event_history()` and `_apply_decision()` check referenced evidence existence/order/type without independently loading and semantically validating each referenced observation payload at that decision boundary. Add a shared evidence-integrity helper in a future code change; preserve missing-evidence behavior for needs_more_evidence/rejected.
+- Added design §23.6–§23.7 documenting this distinction and the future Host-only v3 verifier-backed ingress requirement.
+- No source/test changes and no tests executed. Actions/Billing gate remains unchanged; no workflow dispatch/rerun.
