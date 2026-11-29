@@ -305,7 +305,11 @@ def run_windows_service(
         raise
     else:
         # Idempotent for the native signal; also covers SCM never calling main.
-        signal.close()
+        try:
+            signal.close()
+        except BaseException:
+            if not callback_errors:
+                raise
 
     if callback_errors:
         raise WindowsServiceError("Windows service lifecycle failed") from callback_errors[0]
