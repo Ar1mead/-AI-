@@ -9,6 +9,16 @@
 > Default branch: `main`  
 > PR #1 policy: Draft / Open / Unmerged — never merge.
 
+## Windows SCM lifecycle failure-path follow-up — 2026-11-29
+
+- Live branch was confirmed equal to the previous checkpoint `5b0dd3f9fe6b3a5949830f80a102f0b382de5519` before this change. The SCM source and focused test were then updated in two sequential commits: `4ec65483e44d846d536c31b2718b18b37f3104ef` and `01bd1d80e872959cc1f9bf6adc74b083e8a7a1a1`. At the time of this entry, the feature branch is exactly two commits ahead of that checkpoint.
+- Static review found a real lifecycle-contract defect: after calling `mark_running()`, a service body could return without receiving STOP/SHUTDOWN and the wrapper would publish a clean SERVICE_STOPPED state. The wrapper now treats this as an unexpected service failure; a regression test asserts the service-specific failure status and stop-event cleanup.
+- The stop-wait timeout parser now rejects NaN/infinity and saturates very large finite values before conversion to the Win32 DWORD timeout.
+- The committed test file has **not** been executed from a complete checkout under CPython 3.12, and no native Windows SCM callback/ABI test has occurred. These changes are not test-passed or CI-verified.
+- The existing workflow path filters do not include `qqbot_host/**`, `tests/test_windows_service.py`, or root `pyproject.toml`; the workflow also does not compile/run this new test. No workflow change or Actions dispatch/rerun was made. The latest verified baseline remains Run #828 on `3b30c13f63673764c627a56741ddbe41fa0b2042` (Ubuntu and Windows, 663 discovered tests each); that result does not cover the SCM shell or this follow-up.
+- GitHub compare confirms the feature branch is now two commits ahead of the prior SCM checkpoint and has not moved behind it. The PR issue remains Open. The connected issue endpoint does not expose the PR's Draft flag, base ref or merged field; preserve the explicit policy that PR #1 must remain Draft / Open / Unmerged with base `main`.
+- Next: add the Host source/test paths to the workflow only after the Billing/runner gate is rechecked; run the committed tests under CPython 3.12; then perform native Windows 11 SCM start/stop/restart and service-identity/ACL/DPAPI checks. Do not connect CSD, Worker, keys, Named Pipe or remote Reviewer until their separate Host trust-boundary gates pass.
+
 ## Runtime review follow-up — 2026-11-27
 
 - **External execution evidence:** the owner reports that WorkBuddy's DeepSeek v4 Pro reviewed the repository after it was cloned and actually run on the owner's computer, and identified three issues. The exact console output/traceback and command have not yet been supplied to this audit, so this is owner-reported local execution evidence, not an independently reproduced run.
