@@ -489,3 +489,28 @@ Use an accepted ordinary decision backed by a v2 observation. For the corruption
 - Preserve missing evidence behavior for `needs_more_evidence` / `rejected`; a present but invalid observation must fail closed and must not be downgraded to missing evidence.
 
 No runtime or test code has been changed. These are exact test-construction notes only.
+
+
+## 19. Upstream SurfCore QQ journal bounds and integration status
+
+A static read of `integrations/surfcore-qq-journal/observation-journal.mjs` and `observation-policy.mjs` establishes the following upstream facts. They are constraints of this separate journal, not a v3 host contract:
+
+- The journal requires an injected Node Buffer HMAC key of at least 32 bytes and an injected directory-hardening callback. It does not provision or custody the key. The code checks length/type, not cryptographic randomness or key provenance.
+- Its `opaqueRef` format is `hmac:v1:<64 lowercase hex>` (72 characters). Purpose separation is supplied by fixed domain strings (QQ account, conversation-kind, sender, source-message and record). This is an existing journal format only; it does not implement the v3 canonical length-prefixed encoding, key-version lifecycle, separate attestation key or CSD MAC.
+- The journal's QQ record validator requires these refs to match the opaque pattern: `record_id`, `external_ref`, `account_ref`, `conversation_ref`, and `sender_ref`. It constructs `source_ref` from the external pseudonym. These are still source-locator/identity pseudonyms and must not be copied into v3 reviewer context.
+- Raw identifier strings are checked for non-empty values before HMAC but have no explicit maximum UTF-8 byte length in this journal. The adapter DTO's `_nonempty` checks likewise do not bound these fields. Do not infer a raw-reference length limit from the fixed 72-character pseudonym output.
+- QQ content is configurable up to 16,000 Unicode code points (`maxRecordChars`, default 16,000). The journal defaults to a 64 MiB file cap and readPage permits 1–500 records. These bounds do not constrain Bilibili adapter DTO fields.
+- The SurfCore mapper accepts content up to 256,000 Python characters, which is a wider independent limit than the QQ journal's current content policy. The worker protocol additionally imposes a 1 MiB wire-message cap and a 512 KiB request-input cap.
+- The journal writes a local JSONL file and has no CSD append, CSD attestation, or production worker-host integration. Its presence must not be mistaken for the Stage 1A implementation.
+
+### Field-bound decision ledger
+
+| Field family | Existing upstream evidence | v3 decision |
+|---|---|---|
+| Raw QQ account/conversation/actor/resource refs | Non-empty only before HMAC; no explicit byte cap; pseudonym output fixed 72 chars | Raw byte cap unresolved; derive from actual platform SDK/OneBot constraints and reject before worker serialization |
+| Raw Bilibili resource/actor/parent refs | SurfCore DTO mapper checks non-empty and selected semantic relationships only; no explicit byte cap | Raw byte cap unresolved; inspect actual Bilibili adapter/API source limits before setting |
+| Worker request/target IDs | Worker protocol: 128 / 512 characters, not bytes; direct ObservationRequest DTO has no such upper bounds | Preserve transport caps as transport-only; separately define host nonce and opaque-ref limits in UTF-8 bytes |
+| Content | QQ journal up to 16,000 code points; SurfCore mapper up to 256,000 Python characters; worker message 1 MiB | Define a single host ingestion byte budget only after accounting for UTF-8 expansion, JSON/base64 envelope overhead and multi-record batches |
+| Coverage notes / warning / result metadata | Free-form DTO notes; worker warning 1,024 chars each and metadata string 1,024 chars; no privacy allowlist | Exclude from v3 reviewer/durable projection or map to host-authored allowlisted codes/fields |
+
+No raw-reference maximum, v3 envelope maximum, nonce field maximum, key-ID maximum, or canonical payload byte limit is selected here. Each remains an explicit unresolved contract decision until its authoritative upstream bound and byte/character unit are verified.
