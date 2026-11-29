@@ -2138,3 +2138,66 @@ No source/test changes or tests were run. Continue documenting before code edits
 - The 12 commits since 6694ed6a380151111f745f6c690c8e7ec15c0e8d changed only the three project documents; compare reported no source/test path changes.
 - Latest Actions run remains #825 (success) on historical source head bf1d1010e3352a8dcecefd34e474523aab78cb2f. Docs-only changes do not match the workflow push/PR path filters. No workflow was dispatched or rerun.
 - This final handoff refresh is documentation-only. At the next window, read the live branch ref and PR head rather than assuming the pre-refresh SHA above is still HEAD.
+
+
+# 2026-11-29 — latest work-unit handoff (supersedes older next-step lists)
+
+## Live repository state at handoff refresh
+
+- Repository: Ar1mead/QQBOT
+- Branch: feature/csd-cognitive-memory-slice
+- Live HEAD before this documentation refresh: dda083e40e293c1bf9981fc73b0826401b980d73
+- PR #1: Open / Draft / Unmerged; base main; head branch matches; head SHA matched the live branch.
+- GitHub reports mergeable=false. Do not try to resolve by rebasing, changing base, force-pushing, rewriting history, or syncing fork.
+- The final progress/handoff refresh below is documentation-only; read the live ref again at the next window rather than assuming the SHA above remains HEAD.
+
+## Latest completed audit — read design §24–§27
+
+### 1. DSH / SurfCore source audit
+
+Exact public source baselines already inspected; do not ask the owner to repeat them:
+
+- SurfCore v0.8.8: 0deb8261afe4c31b3127759ee4de36a1439cf422
+- DSH dsh-v0.2.2-rc.3: 38a6a5c965aa99ab525161efb7cc5cf1fe62fced
+
+Findings:
+- SurfCore plugin entrypoint is an in-process DSH plugin composition root.
+- Enabled extensions are dynamically imported and invoked in-process; they are trusted host code, not isolated workers. Their API exposes DSH state/config and the Bilibili credential path.
+- SurfCore does spawn a child process for the QQ bridge, but that launcher inherits the full parent process.env and does not apply QQBOT's worker allowlist/handle/AppContainer controls. It is not the intended observation Worker.
+- No production composition connects QQBOT WorkerHost → concrete Windows AppContainer executor → Host validation → CSD attested append.
+- SurfCore Bilibili scheduler uses config().agent?.sandbox || 'danger-full-access'; the effective local override is unknown. Do not change local configuration without the user's authorization.
+- DSH's sandbox is a separate per-command file-effect mechanism, not QQBOT's AppContainer boundary.
+
+### 2. Four CSD issues now established by static source inspection
+
+1. **Ordinary proposal v2 validator dispatch:** evaluate_proposal() permits observation v1/v2 evidence types but unconditionally calls the v1-only _validate_observation(). Valid v2 payloads have extra fields and fail the v1 exact-key schema. Existing tests lack ordinary proposal + v2 evidence coverage.
+2. **Reviewer input persistent identifiers:** reviewer DTO excludes account_ref but exposes proposal IDs, claim IDs, event/evidence IDs, observation IDs, adapter IDs, external/source/artifact refs and content digests; it also passes complete persisted claim mappings. Existing test only asserts account_ref is absent.
+3. **Decision evidence integrity:** _validate_decision_event_history() and _apply_decision() query referenced evidence sequence/type without independently integrity-reading each existing referenced observation. Recovery does validate observation events as it replays them; the gap is specifically the decision-boundary helper/read/application path.
+4. **Host provenance:** CSD v1/v2 public in-process observation ingress remains unattested. Future v3 needs verifier-backed Host attestation and Host-only append capability; caller flags or self-supplied keys must not establish trust.
+
+Full analysis and exact code-path descriptions are in docs/design/host-identity-pseudonymization-and-attested-observation-v1.md §§23–27. docs/design/cross-episode-evidence-and-preference-revision-contract.md remains relevant to reviewer semantics.
+
+## Immediate next work
+
+Continue with the QQBOT internal correctness audit, not another round of generic SurfCore source discovery:
+
+1. **Design one shared, transaction-aware observation evidence validator** usable by ordinary proposal evaluation, _validate_decision_event_history(), and _apply_decision(). It must dispatch by event type (v1/v2), resolve evidence at the correct historical prefix, check chronology and authoritative envelope/payload integrity, and never downgrade a corrupt existing event to "missing".
+2. Preserve legitimate missing-evidence semantics for needs_more_evidence and rejected; distinguish missing, wrong-type, malformed, corrupt, and unattested evidence explicitly.
+3. Design the reviewer-only allowlisted DTO and snapshot-local alias mapping. Persistent IDs and alias-to-canonical mapping must remain Host-local and never enter provider input/output, durable review payloads, or logs. Add leakage tests and cross-proposal alias-isolation tests.
+4. Once Billing/Actions is confirmed available, implement the focused regression tests first, run them, then run the Ubuntu/Windows matrix. Do not mark unexecuted tests as passed.
+5. Keep the Windows SQLite SQLITE_READONLY issue unresolved until exact traceback, SQLite error code/name and DB/sidecar paths are available. Do not alter WAL, synchronous, locking or retry behavior speculatively.
+6. Later, design the missing Host-only v3 attested append and production Worker composition; do not put untrusted extensions inside SurfCore's in-process loader.
+
+## Actions / Billing gate
+
+- Latest known Actions run: #825, success, historical source head bf1d1010e3352a8dcecefd34e474523aab78cb2f.
+- It does not validate current HEAD or any of the above fixes.
+- Account-level quota/billing could not be verified from the repository connector. No manual workflow dispatch/rerun was made.
+- Until the owner confirms the included compute quota has reset / is available, do not change source/test paths or trigger a workflow. Never add payment details or incur charges without explicit consent.
+
+## Safety and workflow constraints
+
+- Keep PR #1 Open + Draft + Unmerged + base=main.
+- No merge, close, Ready conversion, base change, rebase, force-push, history rewrite or sync fork without explicit user authorization.
+- Continue explaining work in plain Chinese, fix concrete correctness/privacy problems before expanding features, and update both progress and handoff docs after each substantial work unit.
+- No source/test changes or test execution occurred in the just-completed audit. Do not describe any finding as fixed.
