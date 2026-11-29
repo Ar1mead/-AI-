@@ -19,14 +19,19 @@ from qqbot_host.windows_service import (
 )
 
 class FakeSignal:
-    def __init__(self):
+    def __init__(self, *, close_error=None):
         self.event = threading.Event()
         self.closed = False
+        self.set_calls = 0
+        self.close_error = close_error
     def set(self):
+        self.set_calls += 1
         self.event.set()
     def wait(self, timeout=None):
         return self.event.wait(timeout)
     def close(self):
+        if self.close_error is not None:
+            raise self.close_error
         self.closed = True
 
 class FakeApi:
@@ -36,12 +41,25 @@ class FakeApi:
         self.statuses = []
         self.dispatch_called = False
         self.status_handle = object()
+        self.fail_create_signal = False
+        self.fail_register = False
+        self.fail_status_calls = set()
+        self.status_call_count = 0
+        self.dispatch_result = True
+        self.call_service_main = True
     def create_stop_signal(self):
+        if self.fail_create_signal:
+            raise OSError("CreateEventW failed")
         return self.signal
     def register_handler(self, service_name, callback):
+        if self.fail_register:
+            raise OSError("RegisterServiceCtrlHandlerExW failed")
         self.handler = callback
         return self.status_handle
     def set_service_status(self, handle, status):
+        self.status_call_count += 1
+        if self.status_call_count in self.fail_status_calls:
+            return False
         self.statuses.append((
             status.dwCurrentState, status.dwControlsAccepted,
             status.dwWin32ExitCode, status.dwServiceSpecificExitCode,
@@ -50,8 +68,9 @@ class FakeApi:
         return True
     def start_dispatcher(self, table):
         self.dispatch_called = True
-        table[0].lpServiceProc(0, None)
-        return True
+        if self.call_service_main:
+            table[0].lpServiceProc(0, None)
+        return self.dispatch_result
     def last_error(self, message):
         return OSError(message)
 
@@ -75,6 +94,23 @@ class WindowsServiceWaitTimeoutTests(unittest.TestCase):
         signal = _NativeStopSignal(api, 123)
         self.assertFalse(signal.wait(10 ** 1000))
         self.assertEqual(api.timeout_ms, INFINITE - 1)
+
+    def test_close_failure_keeps_handle_for_a_retry(self):
+        class RetryCloseApi(FakeWaitApi):
+            def __init__(self):
+                super().__init__()
+                self.attempts = 0
+            def close_handle(self, handle):
+                self.attempts += 1
+                self.closed.append(handle)
+                return self.attempts > 1
+        api = RetryCloseApi()
+        signal = _NativeStopSignal(api, 123)
+        with self.assertRaises(OSError):
+            signal.close()
+        signal.close()
+        self.assertEqual(api.closed, [123, 123])
+        self.assertEqual(api.attempts, 2)
 
     def test_non_finite_float_timeouts_are_rejected(self):
         api = FakeWaitApi()
@@ -148,6 +184,62 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
             self.assertEqual(len(api.statuses), before + 1)
             api.handler(SERVICE_CONTROL_STOP, 0, None, None)
         run_windows_service("QQBOTHost", body, api=api)
+
+    def test_create_event_failure_prevents_dispatch(self):
+        api = FakeApi()
+        api.fail_create_signal = True
+        with self.assertRaisesRegex(OSError, "CreateEventW failed"):
+            run_windows_service("QQBOTHost", lambda signal, mark_running: None, api=api)
+        self.assertFalse(api.dispatch_called)
+
+    def test_handler_registration_failure_closes_event(self):
+        api = FakeApi()
+        api.fail_register = True
+        with self.assertRaises(WindowsServiceError):
+            run_windows_service("QQBOTHost", lambda signal, mark_running: None, api=api)
+        self.assertTrue(api.signal.closed)
+        self.assertEqual(api.statuses, [])
+
+    def test_failed_running_status_does_not_replace_last_confirmed_status(self):
+        api = FakeApi()
+        api.fail_status_calls = {2}
+        def body(signal, mark_running):
+            with self.assertRaises(OSError):
+                mark_running()
+            self.assertEqual(
+                api.handler(SERVICE_CONTROL_INTERROGATE, 0, None, None), 0
+            )
+            self.assertEqual(api.statuses[-1][0], SERVICE_START_PENDING)
+            self.assertEqual(
+                api.handler(SERVICE_CONTROL_STOP, 0, None, None),
+                ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
+            )
+        with self.assertRaises(WindowsServiceError):
+            run_windows_service("QQBOTHost", body, api=api)
+        self.assertEqual(api.statuses[-1][0], SERVICE_STOPPED)
+        self.assertNotEqual(api.statuses[-1][2], 0)
+
+    def test_dispatcher_failure_is_not_masked_by_close_failure(self):
+        api = FakeApi()
+        api.dispatch_result = False
+        api.call_service_main = False
+        api.signal.close_error = OSError("CloseHandle failed")
+        with self.assertRaisesRegex(OSError, "StartServiceCtrlDispatcherW failed") as caught:
+            run_windows_service("QQBOTHost", lambda signal, mark_running: None, api=api)
+        self.assertIsInstance(caught.exception.__cause__, OSError)
+        self.assertIn("CloseHandle failed", str(caught.exception.__cause__))
+
+    def test_repeated_stop_is_idempotent(self):
+        api = FakeApi()
+        def body(signal, mark_running):
+            mark_running()
+            self.assertEqual(api.handler(SERVICE_CONTROL_STOP, 0, None, None), 0)
+            self.assertEqual(api.handler(SERVICE_CONTROL_STOP, 0, None, None), 0)
+            self.assertEqual(signal.set_calls, 1)
+        run_windows_service("QQBOTHost", body, api=api)
+        self.assertEqual(
+            sum(1 for item in api.statuses if item[0] == SERVICE_STOP_PENDING), 1
+        )
 
     def test_invalid_inputs_are_rejected_before_dispatch(self):
         api = FakeApi()
