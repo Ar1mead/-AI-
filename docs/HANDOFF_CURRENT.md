@@ -2278,3 +2278,12 @@ Host signature proves only that the trusted Host accepted and signed this exact 
 
 ### Work performed
 Documentation-only static audit. No source/test changes, no test execution, no workflow dispatch/rerun, no billing/payment change. Actions account quota remains unverified. PR #1 restrictions remain unchanged.
+
+
+## Local IPC boundary follow-up
+- The dedicated QQBOT Host must treat DSH/SurfCore as an untrusted caller, including same-user callers.
+- Only expose a bounded observation-request API. Host-owned policy resolves allowed platform, target and modality scopes. Never expose arbitrary command execution, arbitrary URL fetch, filesystem paths, caller-selected manifests/dispatch keys, CSD handles/queries, signer methods or side-effect capabilities.
+- Host generates its own request/worker identities. Caller IDs are correlation hints only. Bound message size, timeout, concurrency and per-scope rate.
+- Windows named-pipe ACL and remote-client rejection are transport controls, not proof of which plugin inside DSH connected. Verify PID/token/image where possible, but enforce capability through Host-side scope authorization. Never put shared secrets in DSH environment variables.
+- A separate minimal bridge process is only acceptable after its binary and launch identity are verifiable. The existing SurfCore QQ bridge must not be assumed suitable.
+- No IPC implementation exists. Peer verification, scope-consent policy and the narrow request schema remain pre-implementation design gates.
