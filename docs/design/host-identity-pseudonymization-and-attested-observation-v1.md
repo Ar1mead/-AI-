@@ -355,7 +355,7 @@ A follow-up scan traced the concrete consumers in `core/csd/cognitive.py` and `c
 | `_validate_event` event-family allowlist and v2 dispatch (around lines 510–527) | Keep public v3 rejection. Add a separate host-authorized v3 schema branch; never authorize by `internal=True` alone. |
 | `_validate_existing_evidence_history` (around 552–576) | Preserve backward-sequence check; dispatch existing observation through `get_event`/the common version-aware verifier, including v3. |
 | `_validate_decision_event_history` (around 713–739) | Current evidence loop checks type and chronology using SQL rows but does not load/verify observation events. For any accepted/accepting outcome, resolve each extant observation through the common verifier; keep missing evidence semantics unchanged. |
-| `_validate_decision_event` (around 1907–1926) | Same gap in the decision-local validator: SQL type check alone is insufficient for v3. Verify the actual historical event and enforce chronology before an accepted decision is considered valid. |
+| `_apply_decision` (around 1907–1926) | Same gap in the decision-local validator: SQL type check alone is insufficient for v3. Verify the actual historical event and enforce chronology before an accepted decision is considered valid. |
 | `_evaluate_grounded_claims` (around 1545–1557) | Current `get_event` read is a useful integrity boundary; replace hand-written v1/v2 shape branch with the common dispatcher. v3 content remains untrusted and only becomes admissible as source evidence after attestation verification. |
 | `evaluate_proposal` ordinary path (around 2261–2272) | Fix the confirmed bug: it permits v1/v2 event types but always invokes v1 validator. Dispatch v1 and v2 correctly; add v2 ordinary proposal regression. Add v3 only through the common verifier. |
 | `_apply_projection_event` (around 1714–1718) | Projection replay may accept v3 only after Recovery has verified its attestation; still validate the v3 schema here as defense-in-depth, without signer/network/model calls. |
@@ -455,3 +455,37 @@ Inspect the complete canonical serialized object passed to the reviewer/provider
 ### 17.4 Current implementation status
 
 This is a confirmed static data-flow finding and a v3 design requirement only. No runtime projection or tests have been implemented. The existing v2 reviewer path still passes the v2 provenance fields and nested claim evidence identifiers described above; do not claim that current review input already satisfies the v3 privacy boundary.
+
+
+## 18. Exact v2 regression fixture and decision validator names
+
+A second pass against the current source corrects one name used in earlier handoff wording:
+
+- The actual decision projection validator is `CognitiveMemoryStore._apply_decision(db, event)`, not `_validate_decision_event`. It is invoked by `_apply_projection_event` during append/replay.
+- The separate `_validate_decision_event_history(db, event, sequence=...)` is invoked by `get_event` for durable decision reads. Both currently query referenced evidence using SQL event type (and, in the history method, sequence) without loading each observation payload through its version-specific validator.
+- Keep these as two separately tested boundaries. Do not refer to a nonexistent `_validate_decision_event` method in future implementation notes.
+
+### 18.1 Ordinary v2 proposal regression fixture
+
+The existing `tests/test_csd_observation_v2.py::evidence()` helper already creates a valid v2 text observation. The ordinary proposal payload can mirror the strict helper in `tests/test_csd_cognitive.py::CognitiveMemoryStoreTests.proposal()`:
+
+- `proposal_id`
+- `memory_kind`
+- `candidate_content`
+- `evidence_event_ids` containing the v2 event ID
+- `origin: {component, version}`
+- `uncertainty: {label, confidence}`
+- `based_on: {state_version: 0}`
+- `operation: "create"`
+
+Append the v2 observation, append a normal `PROPOSAL_EVENT` (not `GROUNDED_PROPOSAL_EVENT`), then call `evaluate_proposal(proposal_id)`. Assert accepted outcome and that the accepted memory's `evidence_event_ids` contains the exact v2 event ID. The current failure occurs at the ordinary path's unconditional v1 `_validate_observation` call. Keep the v1 validator strict; repair the call site with version dispatch.
+
+### 18.2 Decision evidence tamper regressions
+
+Use an accepted ordinary decision backed by a v2 observation. For the corruption fixture, change a semantic invariant such as `untrusted` from true to false while recomputing the ordinary payload SHA-256 reference and event digest. This mirrors the existing v2 Recovery corruption test. Do not change content and recompute every self-asserted digest and then claim v2 can detect a fully self-consistent rewrite: legacy v2 has no host MAC and cannot establish authenticity against an attacker able to rewrite all ordinary hashes.
+
+- Direct decision-read test: load the decision via `get_event(decision_event_id)`; `_validate_decision_event_history` must load the referenced observation and reject the semantically invalid v2 payload.
+- Projection/Recovery test: replay the same accepted decision through `_apply_projection_event` -> `_apply_decision`; `_apply_decision` must independently revalidate extant evidence before accepting its provenance. Recovery may also reject the corrupted observation earlier in the log; add a focused direct invocation/fixture or otherwise isolate the decision validator so the test proves the evidence revalidation is not merely an incidental earlier observation failure.
+- Preserve missing evidence behavior for `needs_more_evidence` / `rejected`; a present but invalid observation must fail closed and must not be downgraded to missing evidence.
+
+No runtime or test code has been changed. These are exact test-construction notes only.
