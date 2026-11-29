@@ -735,9 +735,18 @@ class CognitiveMemoryStoreTests(unittest.TestCase):
         payload_json = self.store._validate_event(decision, internal=True)
         with self.assertRaises(CognitiveIntegrityError):
             self.store._append_event(decision, payload_json, internal=True)
+        proposal_status = self.store._db.execute(
+            "SELECT status FROM proposals WHERE proposal_id=?",
+            (target.payload["proposal_id"],),
+        ).fetchone()
+        self.assertIsNotNone(proposal_status)
+        self.assertEqual(proposal_status["status"], "pending")
         self.assertEqual(
-            self.store.get_proposal(target.payload["proposal_id"])["status"],
-            "pending",
+            self.store._db.execute(
+                "SELECT COUNT(*) FROM events WHERE event_id=?",
+                (decision.event_id,),
+            ).fetchone()[0],
+            0,
         )
 
 
