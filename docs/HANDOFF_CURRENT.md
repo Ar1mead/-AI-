@@ -2324,3 +2324,15 @@ Documentation-only static audit. No source/test changes, no test execution, no w
 3. Keep the 2026-12-02 owner-side Billing check as the gate. Until confirmed, continue static review/design only; no source/test path edits or workflow runs.
 4. When the gate opens, fix the v1/v2 resolver dispatch and decision-boundary integrity gaps first, with focused regression tests; then implement the allowlisted reviewer DTO and snapshot-scoped aliases with recursive leak/cross-proposal tests.
 5. Keep PR #1 Open / Draft / Unmerged, base main. No history or PR-state changes.
+
+
+### Evidence resolver call-chain refinement — 2026-11-29
+- _validate_existing_evidence_history(db, ...) queries with the supplied connection but calls self.get_event(), which always reads via self._db. All current inspected callers use the store connection, so no current cross-connection failure is established; nevertheless, the invariant is not enforced. Future shared resolver must require db is self._db and db.in_transaction, or explicitly make get_event use the supplied connection.
+- The helper currently calls get_event() only for v1/v2 observation types. Existing wrong-type rows are skipped after chronology validation. evaluate_proposal() later integrity-reads each reference, but decision-history and _apply_decision() currently classify existence/type/sequence without an equivalent common read. The resolver should integrity-read every existing row before type classification so corrupt wrong-type evidence fails as corruption, not as a clean wrong-type or missing reference.
+- get_event() already dispatches v1/v2 via _validate_event_local_shape(). evaluate_proposal() then redundantly calls v1-only _validate_observation() for both, creating the v2 false-rejection risk.
+- Recovery validates earlier events at their own replay boundary; do not describe this as Recovery wholly skipping observation validation. The inconsistency is at proposal/decision reference boundaries.
+- Required tests: valid v1/v2, missing semantics, clean wrong-type, corrupt wrong-type, corrupt observation, future chronology, and foreign/non-transactional connection rejection. No tests have run for these cases.
+
+
+## Immediate next static/code gate
+Before any code edit, use the §3.37/§3.39 regression matrix as the implementation checklist. Keep connection ownership explicit: the evidence resolver's DB reads and get_event integrity reads must share the same active self._db transaction. Do not claim Recovery skips event-local observation validation. The valid-v2 evaluator false-rejection and the corrupt wrong-type decision-boundary gap are separate regression cases.
