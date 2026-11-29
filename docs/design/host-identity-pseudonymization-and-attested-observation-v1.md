@@ -993,3 +993,50 @@ Before v3 is considered complete, tests must prove:
 - end-to-end test uses the actual dedicated Host process, Windows AppContainer worker and CSD database, not only mocked in-process objects.
 
 No implementation or tests are claimed by this contract. Existing §20–21 nonce, verifier and key custody requirements remain in force.
+
+
+## 29. Dedicated Host local IPC contract — design gate (2026-11-29)
+
+The dedicated QQBOT Host process proposed in §28 needs a narrow local request boundary. This section intentionally does not introduce a general-purpose RPC system.
+
+### 29.1 Trust model
+- Treat every DSH/SurfCore IPC message as untrusted input, including messages from the same Windows user.
+- DSH/SurfCore is a bridge/caller, not an authority for adapter identity, capabilities, target permissions, CSD state or signing.
+- The Host owns authorization policy, platform adapter bindings, Worker launch, identity pseudonymization, attestation and CSD persistence.
+- The worker remains a separate lower-trust process. Neither the IPC caller nor worker receives Host key material or a CSD handle/path.
+
+### 29.2 Allowed request surface
+Expose only a bounded observation request with a small typed schema, conceptually:
+- platform enum from the Host allowlist;
+- target reference in a platform-specific validated form;
+- requested read-only modality enum(s);
+- bounded observation window/page parameters;
+- optional caller correlation token that has no authority.
+
+The Host selects adapter ID/version, operation, dispatch key, Worker runtime, permissions and time/size limits from its own immutable policy. Reject caller-supplied adapter manifests, arbitrary operation/dispatch keys, module names, executable paths, arbitrary URLs, filesystem paths, SQL, CSD event IDs, key IDs, nonces, signatures and capability declarations.
+
+The IPC API must not expose arbitrary command execution, general-purpose fetch/proxy, direct CSD reads/writes, signer/verifier operations, or side-effect capabilities. Future presentation/posting actions require a separate authorization contract and cannot be smuggled through observation IPC.
+
+### 29.3 Windows transport and caller identity
+- Windows named-pipe ACL restricted to the intended interactive user/session and remote clients rejected are baseline transport controls.
+- The Host should inspect client PID and process token (user SID, session, integrity level) and verify executable identity/signature/hash where a stable trusted binary can be established.
+- A same-user ACL alone does not distinguish one plugin from another inside the DSH process. Server-side platform/target scope authorization is therefore mandatory even when peer process checks pass.
+- Never pass a shared IPC secret through DSH environment variables or a location readable by in-process extensions.
+- A dedicated minimal bridge process can improve attribution only if its binary integrity and launch chain are verified. The existing SurfCore QQ bridge must not be assumed suitable: the pinned-source audit found it inherits the DSH parent environment and it is not QQBOT's isolated Worker.
+- For non-Windows development/test, use a local-only transport with equivalent owner-only permissions and explicit peer validation; this does not relax Windows production requirements.
+
+### 29.4 Authorization and abuse controls
+- Host-owned per-platform scope grants define which accounts/channels/resources can be observed. A caller cannot widen them by changing request fields.
+- Apply strict message-size, timeout, concurrency and per-scope rate limits.
+- Host generates request IDs and worker protocol identity. Caller-provided correlation values are untrusted and must not become event IDs, nonce inputs, key derivation inputs or authorization tokens.
+- Reject replayed or malformed request envelopes according to a documented request lifecycle. Attestation nonce uniqueness remains a separate CSD append invariant under §20.4.
+- Return only bounded status and non-sensitive result summaries to the bridge. Do not return raw CSD identifiers, key metadata, pseudonym maps, signing results or database locations.
+
+### 29.5 Open gates before implementation
+1. Confirm the actual DSH/SurfCore process identity and whether a minimal bridge binary can be pinned; do not assume the extension process is distinguishable from other in-process extensions.
+2. Define user-visible scope consent and revocation for QQ accounts, Bilibili targets and observation modalities.
+3. Select named-pipe creation flags, DACL, remote-client rejection, client PID/token checks and message framing; test unauthorized same-user process and cross-session access.
+4. Specify request replay/idempotency and Host shutdown/restart behavior.
+5. Build an end-to-end Host→Worker→pseudonymize→sign→CSD test before claiming production integration.
+
+No IPC implementation, scope UI, source/test change or runtime test is claimed. This contract is a narrow pre-implementation gate, not a request to expand into a generic RPC framework.
