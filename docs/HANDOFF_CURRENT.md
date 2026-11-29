@@ -1748,3 +1748,19 @@ New requirements that MUST be carried into implementation:
 Do NOT start runtime/test changes until the previously agreed Billing/hosted-runner capacity check around 2026-12-02 is performed. Continue documentation/static review only until then. This refinement changed only design/progress/handoff Markdown; no tests ran and no test status changed. Windows SQLite SQLITE_READONLY remains an independent unresolved report; do not make speculative WAL/locking/retry changes.
 
 Next safe work: perform a consistency review of section 12 against every v3 integration point in section 10 and the event-store transaction/Recovery flow; write a short typed-contract checklist (nonce ledger schema, envelope serialization, key-provider APIs, field bounds) without implementation. At the capacity gate, recheck live branch HEAD, PR #1 and Billing; then implement in small commits and run focused + full Ubuntu/Windows suites.
+
+
+## CSD v3 event-store integration findings — 2026-11-29
+
+Read design sections 12–13 before implementation. A live code-flow review established:
+- `submit_event()` currently runs generic `_validate_event` and appends with `internal=False`. Keep v3 rejected on this public path. Do not treat `internal=True` as host proof.
+- Existing direct reads and duplicate acknowledgement use `_validate_event_local_shape`; Recovery has a separate event loop that checks canonical payload/event digests, calls `_validate_event`, then applies projections. This difference is easy to miss and is a high-risk bypass if v3 is added only to one path.
+- Implement one strict v3 attestation validator and invoke it from (a) host append inside the write transaction, (b) `_validate_event_local_shape` for direct reads/duplicates, and (c) Recovery's per-event validation loop. Evidence readers that call `get_event` must naturally pass through the same check.
+- CSD gets verifier-only capability at composition time; host gets signer. Public submit remains unable to authorize v3. The host append facade must be narrow and unavailable to workers/adapters. Python capability objects are defense-in-depth only; the MAC is durable trust.
+- Validate candidate MAC before insertion/duplicate acknowledgement; validate stored MAC before acknowledging an existing event ID. For a different event ID, reject reused host nonce under the same write transaction or durable unique ledger. Exact same signed envelope/event ID retry alone is idempotent. Recovery must verify nonce uniqueness from authoritative history.
+- Recovery must not infer trusted status from source/event ID prefixes, internal flags, or ordinary SHA-256 digests. It must verify MAC using the historical key resolver and must not call signer, adapter, model, network or platform code.
+- Preserve schema v6 and legacy v1/v2 history exactly. Any schema migration is additive/transactional; never relabel or rewrite legacy observations.
+
+Latest design document now has sections 12 (request/nonce, privacy data-flow, key hierarchy, canonical envelope and URI policy) and 13 (CSD append/read/duplicate/Recovery integration). Latest docs commits from this work are `f1032e2`, `2b26a43`, `a29eef4`, `bdf64ea`, and `a706ab7` (branch tip will advance again after this handoff write; verify live ref before proceeding). All are documentation-only. No source/test/workflow changes and no tests run.
+
+Next safe step before capacity gate: inspect the v3 evidence-family integration points listed in design section 10 against every caller of `get_event`, `_validate_event_local_shape`, `_validate_event` and `_apply_projection_event`; produce a final checklist of exact branches and expected validator calls. Do not start runtime/test changes or trigger CI until the agreed Billing/runner check around 2026-12-02. After gate clears, implement narrow contracts first and test public-submit rejection, append verification, direct read, duplicate, Recovery, nonce uniqueness and legacy compatibility.
