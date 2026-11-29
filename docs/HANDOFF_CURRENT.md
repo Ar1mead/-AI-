@@ -2361,3 +2361,34 @@ Proceed with the shared evidence resolver in core/csd/cognitive.py and focused t
 Then tackle the reviewer DTO privacy gap and recursive alias-isolation tests. Windows SQLITE_READONLY remains separate and unresolved; do not change WAL, synchronous=FULL, or retry behavior without the exact local diagnostic evidence.
 
 PR #1 must remain Open / Draft / Unmerged, base main. Do not merge, close, mark Ready, retarget, rebase, force-push or rewrite history.
+
+
+## Latest handoff — resolver implemented; reviewer privacy dependency identified (2026-11-29)
+
+### Verified repository state before this documentation update
+- Branch HEAD: 3b30c13f63673764c627a56741ddbe41fa0b2042.
+- PR #1 head matched branch HEAD; PR state open, draft=true, merged=false, base=main. Do not merge, close, mark Ready, retarget, rebase, force-push or rewrite history.
+- Latest Actions Run #828 (ID 46272538927), SHA 3b30c13f63673764c627a56741ddbe41fa0b2042: Ubuntu and Windows both success, 52 workflow steps each, 663 tests discovered on each OS. Run #827 also passed 660 tests/OS after a test-only assertion correction. Run #826 was a test postcondition error explained in PROJECT_PROGRESS; it was not a resolver failure.
+- The current public repository workflow uses standard ubuntu-latest/windows-latest runners. GitHub's documented public-runner free-use rule supersedes the old 2026-12-02 included-compute gate for this exact configuration. Reassess if repository visibility or runner class changes.
+
+### Completed in this continuation
+1. Implemented the shared evidence resolver in core/csd/cognitive.py. It enforces the active store connection and transaction, reads every existing reference through get_event with decision-context recursion disabled, and enforces chronology in one SQLite snapshot.
+2. Reused the resolver at ordinary proposal evaluation, decision-history validation and _apply_decision(), preserving missing and clean wrong-type semantics while failing closed on corruption.
+3. Removed the redundant v1-only validator after the existing v1/v2 event-local dispatcher.
+4. Added regressions for valid v2 ordinary proposal use, connection/transaction ownership, future chronology, clean wrong-type evidence, corrupt wrong-type evidence at decision boundaries, and corrupt v1/v2 observation evidence at proposal/decision boundaries.
+5. Run #828 passed the full Ubuntu/Windows matrix with 663 tests discovered on each OS.
+
+### Next issue: Reviewer DTO privacy (do not implement with a shortcut)
+Current core/csd/cross_episode_review.py sends canonical proposal/event/claim/source identifiers, stable digests, sequences/timestamps, and source/external/artifact provenance to the reviewer provider. The existing privacy test only checks the literal account_ref field name. record_review() also persists canonical proposal linkage and stable digests in its current durable review event schema.
+
+The required per-snapshot aliases depend on a Host-only versioned HMAC key provider and Recovery key lookup. The Host identity design already specifies IdentityKeyProvider and key retention, but no implementation or production Host composition root exists in the current source tree. The reviewer snapshot/Recovery path has no key-provider injection. Do not substitute SHA-256, positional labels, or a key held by a DSH/SurfCore extension; those would violate the approved trust boundary.
+
+Next safe work:
+1. Inspect and implement the dedicated Host process/Host-only IdentityKeyProvider/key custody prerequisite from the Host design, without putting keys in DSH/SurfCore.
+2. Define a snapshot-scoped alias operation with explicit key ID/version and historical key lookup, accessible to both live review and Recovery only inside the trusted Host.
+3. Redesign the reviewer DTO as a complete allowlist; redesign durable review event identity and minimal CSD-owned audit binding so canonical IDs and alias maps are not persisted or exposed.
+4. Add recursive serialized-input/output/event/log/diagnostic leak tests, same-source cross-proposal unlinkability, deterministic historical snapshot reconstruction, and invalid/duplicate/cross-snapshot/type-confused alias tests.
+
+Until this is complete, do not connect a remote provider to the current cross-episode review pipeline. Keep this feature shadow-only and treat its privacy boundary as unresolved.
+
+Windows SQLite SQLITE_READONLY is still unresolved and separate. Do not change WAL, synchronous=FULL, lock, or retry behavior without the exact local traceback, SQLite error code/name, and DB/sidecar paths.

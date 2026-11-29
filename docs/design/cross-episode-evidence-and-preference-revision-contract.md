@@ -1607,3 +1607,28 @@ Focused regression matrix for the eventual implementation:
 8. The helper rejects a foreign or non-transactional connection, proving the same-snapshot invariant.
 
 **Status:** static call-chain finding only. No code or tests changed or executed. This addendum refines §3.37 and does not authorize bypassing the Actions/Billing gate.
+
+
+## 3.40 Shared evidence resolver implemented and verified — 2026-11-29
+
+The §3.37/§3.39 resolver design is now implemented in commit c5a65a7dcf59854e17fc95adb5464e1ca06aa831, with regression follow-ups in 6e82ea35d21e831defe7bc9e0669a69f7592ec13 and 3b30c13f63673764c627a56741ddbe41fa0b2042.
+
+- _validate_existing_evidence_history() now returns an ordered tuple of event records or None for missing rows. It rejects foreign connections, requires an active transaction on self._db, checks positive sequence boundaries and performs chronology lookup plus get_event() integrity reads in that same snapshot.
+- Every extant reference, including intact wrong-type records, passes through get_event(..., _validate_decision_context=False) before type classification. A row that exists but cannot be read is corruption, not missing evidence.
+- Ordinary evaluate_proposal(), _validate_decision_event_history() and _apply_decision() now share this resolver. The ordinary evaluator no longer calls the v1-only _validate_observation() after the authoritative v1/v2 event-local dispatcher.
+- Missing evidence retains needs_more_evidence/rejected semantics. Clean wrong-type evidence remains rejected. Corrupt wrong-type and corrupt observation evidence fail closed.
+- Added regressions for valid ordinary v2 evidence; missing and clean wrong-type semantics; corrupt wrong-type evidence at decision history and apply boundaries; corrupt v1 observation evidence at proposal and decision-history boundaries; corrupt v2 evidence at proposal evaluation; future/equal sequence rejection; and foreign/non-transactional connection rejection.
+- Run #827 (46272175592) passed Ubuntu and Windows with 660 tests discovered per OS. Run #828 (46272538927), on commit 3b30c13f63673764c627a56741ddbe41fa0b2042, passed both OSes with 663 tests discovered per OS and all 52 workflow steps successful on each.
+
+The resolver is implemented and cross-platform verified. The results do not establish Host attestation, reviewer DTO privacy, or resolution of Windows SQLITE_READONLY.
+
+## 3.41 Reviewer aliasing requires the Host identity-key boundary — 2026-11-29
+
+Current-source review confirms that the §3.36 reviewer privacy contract cannot be implemented safely by editing only cross_episode_review.py:
+
+- _build_review_snapshot() currently exposes proposal_id, proposal_event_id, proposal_sequence and based_on_state_version; full claim mappings and claim IDs/digests; source event IDs/types/sequences/timestamps/source; observation/adapter/platform identifiers; external/source/artifact refs; content digests; and canonical IDs inside evidence spans.
+- Positional support-01/counter_evidence-01 labels are not snapshot-scoped cryptographic aliases. The existing test only checks that the literal account_ref string is absent.
+- record_review() currently persists proposal/event linkage and stable proposal/review-input digests, and its event correlation includes proposal_id. Durable event schema/identity therefore also needs redesign.
+- Host design §§4 and 21.2 specify a Host-only IdentityKeyProvider, purpose-separated HMAC, explicit key ID/version, historical key retention and key custody. No such implementation, key store or production Host composition root exists in the current source tree. The current reviewer snapshot builder and Recovery validator have no key-provider injection.
+
+A plain SHA-256 or positional-label workaround would violate the approved contract. A key held in the DSH/SurfCore extension process would violate the Host-only ownership decision. The safe implementation dependency is: dedicated Host and versioned key provider; snapshot-scoped HMAC alias operation plus historical key lookup; reviewer DTO allowlist and durable event/Recovery schema redesign; then recursive privacy, cross-proposal unlinkability and historical determinism tests. Do not connect a remote provider to the current reviewer path until this is complete.

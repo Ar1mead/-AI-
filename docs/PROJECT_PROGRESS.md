@@ -3092,3 +3092,39 @@ The Actions compute quota is no longer a reason to defer the already-defined cod
 3. Reviewer DTO allowlisted projection and snapshot-scoped opaque aliases, followed by recursive leak and cross-proposal unlinkability tests.
 
 This section records verification evidence and changes the old billing gate; it does not claim that the new resolver or reviewer DTO has been implemented or tested. The Windows SQLITE_READONLY diagnosis remains a separate unresolved issue and must not be changed speculatively.
+
+
+## Shared evidence resolver implementation and hosted verification — 2026-11-29
+
+### Implemented
+
+- Commit c5a65a7dcf59854e17fc95adb5464e1ca06aa831 replaces the observation-only helper behavior with a structured evidence resolver. It enforces that the supplied connection is exactly the store's active SQLite connection and that a transaction is active; event-row chronology and get_event integrity reads therefore share one snapshot.
+- Every existing evidence reference is read through get_event(..., _validate_decision_context=False) before type classification. A missing row remains None; an existing row with missing/corrupt payload or envelope raises CognitiveIntegrityError rather than being downgraded to missing. Stored sequence is checked against the same snapshot.
+- The shared resolver is now used by ordinary proposal evaluation, decision-history validation and _apply_decision(), as well as the existing proposal event-local validation path.
+- Ordinary evaluate_proposal() no longer runs the redundant v1-only _validate_observation() after get_event() has already dispatched the v1/v2 schema. Valid v2 observation evidence can now pass the ordinary proposal path.
+- Existing missing-evidence outcomes (needs_more_evidence/rejected) and intact wrong-type rejection are preserved. Corrupt wrong-type evidence fails closed at decision-history and decision-application boundaries.
+
+### Regression coverage and actual CI results
+
+- Added tests for active transaction/store-connection ownership, future/equal-sequence rejection, clean wrong-type classification, corrupt wrong-type evidence at decision-history and _apply_decision() boundaries, corrupt v1 evidence at proposal and decision-history boundaries, valid ordinary v2 proposal evaluation, and corrupt v2 evidence at proposal evaluation.
+- Run #826 failed on both OSes because the new _apply_decision regression test called get_proposal() after intentionally corrupting its referenced source event. That read correctly detected the deliberately corrupted history; the failure was in the test's postcondition assertion, not the resolver. Commit 6e82ea35d21e831defe7bc9e0669a69f7592ec13 changed the assertion to inspect the raw projection row and confirm that no decision event survived rollback.
+- Run #827 (ID 46272175592) passed on Ubuntu and Windows: 52/52 workflow steps on each OS, 660 tests discovered in complete test discovery on each OS.
+- Commit 3b30c13f63673764c627a56741ddbe41fa0b2042 added direct corrupt-observation boundary regressions for v1 proposal evaluation, v1 decision history and v2 proposal evaluation.
+- Run #828 (ID 46272538927), testing commit 3b30c13f63673764c627a56741ddbe41fa0b2042, passed on Ubuntu and Windows: 52/52 workflow steps on each OS, 663 tests discovered in complete test discovery on each OS. No failed steps.
+- These are actual hosted test results. No workflow was manually dispatched or rerun; both runs were automatic push-triggered runs. The PR remained Open / Draft / Unmerged throughout.
+
+The resolver work is implemented and verified on both supported CI operating systems. This does not resolve Windows local SQLITE_READONLY diagnosis, Reviewer DTO privacy, or Host attestation/key custody.
+
+## Reviewer DTO privacy — newly confirmed implementation dependency
+
+A deeper current-source review of core/csd/cross_episode_review.py and tests/test_csd_cross_episode_review.py confirms the existing reviewer boundary is still not safe for a remote provider:
+
+- The provider input contains proposal_id, proposal_event_id, proposal_sequence and based_on_state_version.
+- Supporting/counter references include full claim mappings, claim IDs and claim digests; evidence spans include canonical claim and event IDs.
+- Source evidence includes event IDs/types/sequences/timestamps/source plus observation ID, adapter ID/version, platform, external/source/artifact references, content digest and other provenance. Positional labels such as support-01 are not snapshot-scoped opaque aliases.
+- The only current privacy assertion, test_review_input_excludes_opaque_account_identity, checks that the literal string account_ref is absent. It does not recursively inspect the serialized provider input.
+- record_review() persists proposal ID/event ID/sequence, proposal digest, review-input digest and state version; the review event correlation also embeds proposal_id. This durable schema needs a separate privacy-safe CSD audit binding, not just provider-input redaction.
+
+The alias contract cannot safely be implemented as plain SHA-256 or as a simple field-name redaction. The Host identity design requires a Host-only IdentityKeyProvider, purpose-separated HMAC, explicit key ID/version and historical key retention. Current source tree has no IdentityKeyProvider implementation, no identity key custody, and no production Host composition root. The current review snapshot builder and Recovery validator also have no key-provider dependency. Placing a key inside the DSH/SurfCore extension process or current reviewer module would violate the Host-only key ownership decision; using an unkeyed hash or positional labels would violate the privacy contract.
+
+**Safe dependency order:** first implement the dedicated Host process and Host-only versioned identity/alias key provider according to the Host design; then inject the same historical-key lookup into reviewer snapshot reconstruction and Recovery; then replace the provider DTO with a strict allowlist and per-snapshot HMAC aliases; finally redesign durable review-event identity/binding and add recursive provider-input/output/event/log/diagnostic leak tests plus cross-proposal unlinkability and historical determinism tests. Until this boundary exists, do not connect a remote provider to the current cross-episode review path.
