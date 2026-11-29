@@ -1914,3 +1914,69 @@ Exact ordinary v2 proposal and decision-history tamper fixture details are now i
 - Keep identity HMAC secrets and Ed25519 private keys exclusively in the trusted host. Worker receives only minimum bounded read requests; raw target refs may cross the pipe when needed, but never key bytes, CSD path/handles, signer capability or key-provider path.
 - Do not overclaim: WorkerHost uses an injected executor and does not create a sandbox itself. The existence of Windows process components/tests does not prove production DSH/SurfCore wiring. Verify the actual executor assembly, token/ACL/handles and launch environment end to end before production use.
 - No source/test changes or tests executed.
+
+
+# 2026-11-29 — Current window handoff: Worker wiring and key isolation
+
+## Live repository state (verified at handoff)
+
+- Repository: Ar1mead/QQBOT
+- Branch: feature/csd-cognitive-memory-slice
+- Live branch HEAD: 62c669317ca32d0c535c22b908e8935ed67ae8ff
+- PR #1: Open / Draft / Unmerged; base main; head branch feature/csd-cognitive-memory-slice; PR head SHA matches the live branch HEAD.
+- Important correction: use the full SHA above. Earlier handoff text/summary contained a shortened or mistyped SHA.
+- PR restrictions remain absolute unless the user explicitly changes them: no merge, close, Ready conversion, base change, rebase, force-push, history rewrite, or sync fork.
+
+## What the previous window completed
+
+The previous window completed a static source-level review of the Windows Worker isolation components and recorded it in the Stage 1A design document §22. Existing repository components include:
+
+- Explicit worker environment allowlisting; unknown inherited environment variables are rejected.
+- Suspended Windows process launch, Job Object assignment before process resume, and explicit inherited stdio handles.
+- AppContainer setup with an empty capability set, resource/CPU constraints, and controlled access to staged runtime/temp directories.
+- Fixed worker dispatch table and host-selected dispatch key; no request-controlled module path, dynamic import, shell command, or callable dispatch.
+- WorkerHost is an injected-executor orchestration layer, not itself the OS process creator or sandbox.
+
+These findings show that isolation building blocks exist. They do not prove that the production DSH/SurfCore path assembles and uses them.
+
+## Security/implementation status — do not overstate
+
+- No v3 attestation implementation exists yet: no Host Ed25519 signer/keyring, CSD public-key verifier registry, v3 event type, or dedicated attested CSD append API.
+- Identity pseudonymization key and attestation signing key remain separate design roles. Workers must receive neither key bytes nor signing capability. CSD should receive only pinned verification public keys.
+- No Windows DPAPI/Credential Manager custody implementation or pinned crypto dependency has been added.
+- Static review has not proven the actual production AppContainer token, ACLs, inherited handles, staged runtime permissions, or DSH/SurfCore executor selection.
+- The WorkerResponse-to-Host-to-CSD full call path has not yet been traced end-to-end. It remains necessary to find and rule out any alternate direct append route or metadata/warning pass-through.
+- The QQ Journal reference implementation remains separate from actual SurfCore production ingress; do not describe it as an integrated live QQ data path.
+
+## Existing unresolved issues that remain open
+
+1. Ordinary v2 proposal path can accept a v2 observation shape and then incorrectly invoke the v1 validator. Add a regression test first, then correct explicit version dispatch without weakening v1 validation.
+2. Decision-history direct read (_validate_decision_event_history) checks event type/sequence but does not independently run the observation payload's version validator.
+3. Projection/replay path (_apply_decision) also needs its own evidence payload validation. Test this path independently rather than relying on Recovery failing earlier while replaying the observation.
+4. v3 cross-episode reviewer projection still needs snapshot-local source aliases, claim allowlist reconstruction, and exclusion of durable CSD identifiers/provenance metadata. Preserve historical v2 snapshot/digest compatibility.
+5. Windows SQLite SQLITE_READONLY report remains unresolved. Do not change WAL, synchronous=FULL, locking, retry, or sidecar semantics without the exact traceback, SQLite error code/name, and DB/sidecar path diagnostics.
+
+## Actions/test gate
+
+- Latest previously recorded full Ubuntu/Windows matrix success: Run #825, on historical code checkpoint bf1d1010e3352a8dcecefd34e474523aab78cb2f. It is not evidence for the later design/documentation checkpoint.
+- No test was run in the latest Worker isolation review. No test should be marked passed based on static inspection.
+- Owner previously reported GitHub Free included Actions compute exhausted and no payment method. Recheck Billing and runner availability around 2026-12-02 before pushing runtime/test changes or manually dispatching/rerunning workflows. Do not add payment details or incur charges without explicit consent.
+- Documentation-only updates are allowed during the gate; avoid source/test path changes that may trigger hosted Actions.
+
+## Immediate next task for the new window
+
+Continue directly; do not restart project discovery or redesign the project from scratch.
+
+1. Re-fetch live branch HEAD and PR #1; read docs/PROJECT_PROGRESS.md, this handoff, and docs/design/host-identity-pseudonymization-and-attested-observation-v1.md.
+2. Trace production assembly in the repository: SurfCore/DSH adapter entrypoints → executor factory/registry → Windows process/AppContainer backend → WorkerHost → response validation → Host observation ingestion → CSD append.
+3. Identify all call sites of WorkerHost/executor construction and every route that can call CSD event append. Determine whether a worker response can bypass Host validation, and whether warnings/result_metadata/coverage notes are copied into durable/model/reviewer-facing data.
+4. For each conclusion, cite exact repository files/functions in the design notes. Label static source evidence separately from unverified runtime behavior. If DSH/SurfCore assembly is external to this repository, explicitly leave that part unverified rather than inferring it.
+5. Update design §23, Project Progress, and this handoff after the audit. Do not edit source/tests or trigger Actions until the Billing/runner gate is rechecked.
+6. Only after production wiring is understood, finalize the pinned Ed25519 library and Windows DPAPI/Credential Manager storage design. Never implement cryptography by hand and never provide a silent HMAC fallback.
+
+## User-facing working constraints
+
+- Explain technical changes plainly: what the change does, what it affects, and whether any existing files/runtime behavior are overwritten.
+- Continue autonomously unless a real user decision or missing local evidence blocks the work.
+- Fix confirmed hidden defects before expanding features.
+- Keep the final product goal intact: persistent experiences, revisable beliefs/preferences/goals, self-directed activity/no-op, identity continuity, and governed QQ/Bilibili interaction—not a conventional chatbot or memory add-on.
