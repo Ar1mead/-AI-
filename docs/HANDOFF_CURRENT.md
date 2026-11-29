@@ -6,10 +6,10 @@
 **最近 SCM 源码修复提交：** `833d1727720ff9219cf284231afa380f667cd48e`（修复 STOP callback 唤醒 service body 时的状态读取竞态）  
 **最近 SCM 测试提交：** `75f1fd0e4bb9346373a96be2c0ff069ba45b23d0`（15 项 fake-SCM 测试，含跨线程退出竞态回归；尚未执行）  
 **最近设计文档提交：** `df7da4c66baea999b1cf5a336a789ef2833686e4`  
-**本次交接文档更新前实时 PR head：** `383ea75bb8d61bc2c913507354f970f612a756e0`（本交接提交后请下窗口重新读取实时 head）  
+**分支 HEAD 规则：** 本文件提交本身会推进分支；每个窗口必须从 GitHub PR #1 实时读取 head SHA，不得将本文记录的历史 SHA 当作当前 HEAD。  
 **最近历史 CI 基线：** Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042`（Ubuntu/Windows 均通过，各发现 663 项测试；不覆盖本轮 Host 代码）  
 **Run #828 验证的代码/CI head：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（完整矩阵通过；后续 `01963ced`、`6dc19ce` 为文档提交）  
-**分支同步说明：** 当前 HEAD 已实时核实为 `90efa8e71e33c5807060450cdd9e52163c49fd04`；Run #828 只验证旧代码提交 `3b30c13f63673764c627a56741ddbe41fa0b2042`，不覆盖 SCM Host 代码。  
+**历史 CI 同步说明：** Run #828 只验证旧代码提交 `3b30c13f63673764c627a56741ddbe41fa0b2042`，不覆盖 SCM Host 代码。  
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
