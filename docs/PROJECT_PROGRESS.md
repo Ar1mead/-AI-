@@ -2731,3 +2731,14 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Found a concrete pre-existing validator-dispatch inconsistency: the ordinary proposal evaluator permits v1/v2 observation event types but unconditionally invokes the v1 exact-shape validator. A provenance-complete v2 payload is rejected by that v1 validator. This is a latent code defect requiring a focused regression test; it has not been fixed or executed.
 - Added design section 14: use one strict version-aware observation evidence dispatcher (v1 legacy, v2 legacy, v3 attested) at every evidence consumer; do not rely on event-type allowlists alone. Added explicit v2 ordinary-proposal and v3 ordinary/grounded evidence tests to the Stage 1A exit criteria.
 - This was static code review and documentation only. No runtime/test/workflow changes; no tests run; no new pass claims. CI/billing gate remains in force.
+
+
+## Full observation-consumer wiring audit — 2026-11-29
+
+- Traced all observation-family consumers beyond the ordinary proposal evaluator. Added design section 15 with exact code locations and required v3 verification behavior.
+- Found two more trust-path gaps to close during implementation: _validate_decision_event_history (around lines 713–739) and _validate_decision_event (around lines 1907–1926) currently use SQL event-type membership/chronology checks without loading the referenced observation through the attestation verifier. These must resolve extant observations through the common version-aware dispatcher before an accepted decision can rely on them.
+- Audited cross-episode review: _resolve_reference_bundle uses store.get_event, so it can inherit direct-read verification, but it currently permits only v1/v2 and builds a provenance snapshot. v3 must be added only with a strict safe-field projection; do not pass identity pseudonyms or locator pseudonyms into reviewer/model context.
+- Existing tests include grounded v2 evidence but no ordinary v2 proposal -> decision regression. Add it to tests/test_csd_observation_v2.py; add decision-history tampering tests to tests/test_csd_cognitive.py; add v3 cross-episode snapshot non-disclosure tests to tests/test_csd_cross_episode_review.py.
+- No runtime or test files changed; no tests ran. All new gaps are recorded as unimplemented requirements, not fixed behavior.
+
+**Repository safety note:** One documentation write in this turn initially omitted the explicit feature-branch argument and created the new design file on main. It was immediately removed with a normal delete commit (no force-push/history rewrite); main's file tree is restored for that path. The full section 15 content was then committed to the intended feature branch. Verify both branch refs and the main path before further work.
