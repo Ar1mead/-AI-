@@ -1040,3 +1040,65 @@ The IPC API must not expose arbitrary command execution, general-purpose fetch/p
 5. Build an end-to-end Host→Worker→pseudonymize→sign→CSD test before claiming production integration.
 
 No IPC implementation, scope UI, source/test change or runtime test is claimed. This contract is a narrow pre-implementation gate, not a request to expand into a generic RPC framework.
+
+
+## 30. Independent Host process and Windows deployment prerequisite audit — 2026-11-29
+
+### 30.1 Audited repository/package facts
+
+Audited the live feature tree at documentation HEAD `6dc19ce11dbd9e56990de66de47b8b2877808ceb` (169 tracked paths; source/test checkpoint remains `3b30c13f63673764c627a56741ddbe41fa0b2042`, verified by Run #828).
+
+- Repository root contains only `README.md`; there is no `pyproject.toml`, `setup.py`, `setup.cfg`, requirements/lock file, Python console-script declaration, Host `__main__`, installer, Windows service manifest, service-control wrapper configuration, or Host deployment script.
+- The workflow runs modules directly from the checkout with Python 3.12 and `unittest`; it does not install a distributable QQBOT package or a production Host.
+- `adapters/worker_backends/runtime_bundle_builder.py` builds the pinned offline CPython 3.12 **Worker** bundle. Its manifest and staged source set are Worker-specific; it is not a Host application package and does not provision a service, CSD database or keys.
+- The source tree has no IdentityKeyProvider, identity-key store, Ed25519 signer/verifier, Host composition root, named-pipe server, production WorkerExecutor, or CSD v3 attested-ingestion implementation.
+- Existing Windows launch modules are low-level primitives. They do not amount to a Windows service or a complete application lifecycle.
+
+### 30.2 Actual DSH / SurfCore process ownership
+
+The pinned-source audit in §24 remains the relevant integration evidence:
+
+- DSH loads the SurfCore plugin in the DSH plugin process. SurfCore's ExtensionHost dynamically imports enabled extensions and calls their activation functions in that same process; this is not an OS process boundary.
+- SurfCore's QQ bridge is a separate Node child process, but its launcher inherits the parent `process.env` and does not apply QQBOT's AppContainer/Job Object/explicit-handle policy.
+- The QQ bridge is not the QQBOT WorkerExecutor and does not own CSD or Host keys. No source call site composes SurfCore, a concrete WorkerExecutor, Host identity services and CSD v3 ingestion.
+- Therefore neither a SurfCore extension nor the existing QQ bridge is an acceptable location for the Host signer or identity secrets. Treat all DSH/SurfCore IPC input as untrusted.
+
+### 30.3 Recommended minimum production process shape
+
+The smallest production trust boundary is **one dedicated QQBOT Windows service process**, not a general RPC platform and not another extension loaded into DSH:
+
+1. Run under a dedicated low-privilege service identity (not LocalSystem/Administrator by default); protect the service executable/config, key material and CSD directory with service-identity/service-SID ACLs.
+2. The service owns the only authoritative CSD database connection and all CSD reads/writes, IdentityKeyProvider, Ed25519 signing capability, pinned public-key verification registry, Host policy, and Worker lifecycle.
+3. DSH/SurfCore is only a local caller/bridge. Expose one bounded observation request over a local Windows named pipe. Reject remote clients; inspect client PID, token SID, session and integrity level; enforce Host-owned platform/target scope regardless of peer identity. Do not expose generic command execution, direct CSD operations, signer calls, arbitrary URLs/paths or caller-selected adapter/dispatch identifiers.
+4. The service selects the adapter manifest, operation, dispatch key, runtime bundle, permissions and limits from its own allowlist; creates Host request identity; launches the Worker; validates the response; pseudonymizes; signs; and invokes the dedicated CSD v3 append capability.
+5. Worker receives neither key material nor CSD path/handle/IPC endpoint. DSH/SurfCore receives neither key material nor CSD path/handle. The CSD database and its WAL/SHM sidecars live in a service-owned directory, inaccessible to the bridge and Worker.
+
+A same-user interactive Host process is useful only as a development harness. It is not the production secret boundary: extensions execute in the DSH process with that user's ambient rights, so a same-user process or same-user DPAPI secret is not a robust barrier against compromised in-process extension code. A console/developer mode must use test keys and a disposable database and must never silently load production keys.
+
+### 30.4 Windows service versus user-session process
+
+- **Production recommendation: Windows service.** It survives logoff, has a distinct service identity/ACL boundary, can own the database lifecycle and restart/recovery policy, and can expose a named pipe without requiring an interactive desktop. It must not depend on UI automation or a logged-in desktop.
+- **User-session process:** simpler to debug and integrate with interactive applications, but shares the DSH user's security principal if launched normally. It must not be treated as a key-custody boundary. A separate user account would introduce profile, credential and session-management complexity and still needs explicit IPC authorization.
+- The service needs no GUI. If future UX needs a tray/UI process, that process is a client only and receives no key or CSD file access.
+- The exact Windows service wrapper/API is not selected. Before choosing pywin32, a service wrapper, or a native SCM host, compare deployment/update complexity and verify service stop, restart, profile loading, named-pipe ACL and crash recovery on Windows 11. Do not add an unpinned service dependency speculatively.
+
+### 30.5 Host-only identity key creation, storage, rotation and recovery
+
+- First-time provisioning is an explicit installation/setup action executed under the Host service identity. Generate independent random key material using the OS CSPRNG: a 256-bit identity HMAC key and a separate Ed25519 signing keypair. Never generate replacement production keys automatically during service startup.
+- Keep identity HMAC and Ed25519 private signing material in an OS-protected secret store with restrictive service-identity ACLs. DPAPI/Windows Credential Manager remain candidates, not selected/verified implementations. Test the chosen mechanism under the actual service identity, including profile availability, ACLs, restart, upgrade and restore. Do not put plaintext keys in SQLite, repository config, environment variables, Worker bundles, DSH/SurfCore state or logs.
+- Persist non-secret key IDs, positive versions, algorithms, purposes and lifecycle status in a Host-controlled registry. Anchor the CSD verification public-key registry outside the mutable event database; the CSD verifier receives public keys only.
+- Stage 1A pins one active identity-key ID/version. Missing/corrupt/unavailable active key means stop ingestion and fail closed; never fall back to raw IDs or silently create a new key. Historical identity HMAC keys must remain available for snapshot-scoped alias reconstruction while any durable event or review history depends on them.
+- Attestation signing-key rotation is explicit: new events use the newly provisioned private key; every historical public key remains available to direct reads and Recovery for as long as events reference it. Missing historical public key means fail closed, not skip verification.
+- Back up the database and the complete required key-version set as one logical recovery set. Use SQLite online backup or a coordinated quiesced backup that accounts for WAL; protect recovery exports separately. Restore into an isolated location, verify the trust anchor and all historical signatures, then permit service startup. Identity-key rotation is a planned alias migration, never routine startup housekeeping.
+
+### 30.6 Implementation order and explicit non-goals
+
+1. Add a minimal installable Python package and pinned runtime/dependency manifest; keep current source-tree test execution working.
+2. Implement Host bootstrap/config validation and a service lifecycle shell with no production key generation on ordinary startup.
+3. Implement and test service-identity key provisioning/storage/retrieval and a trust-anchored public-key registry.
+4. Implement the single typed named-pipe observation request, caller checks, Host-owned scope authorization and bounded lifecycle.
+5. Implement the concrete WorkerExecutor/application composition and exclusive CSD ownership.
+6. Implement v3 pseudonymization/signing/append and Recovery verification; only then add live reviewer snapshot aliases and DTO privacy redesign.
+7. Run Windows end-to-end tests under the actual service identity; mocked/in-process tests alone cannot establish the process boundary.
+
+Do not start a generic RPC framework, do not put Host secrets in DSH/SurfCore, and do not connect the remote cross-episode reviewer provider before the complete privacy boundary and recursive leak/unlinkability tests pass. This audit is static: no service was installed or launched, no local DSH process was inspected live, and no code or tests were changed or executed.
