@@ -3173,3 +3173,13 @@ Do not expand into a generic RPC framework. Do not connect a remote reviewer pro
 - Key lifecycle decision: explicit first provisioning under the service identity; independent 256-bit identity HMAC key and Ed25519 signing keypair from OS CSPRNG; no silent startup regeneration; Stage 1A identity key version pinned; retain historical identity keys for alias reconstruction and historical public keys for signature verification; explicit rotation/migration only; database and key-version backup/restore coordinated.
 - No source/test code changed, no service installed/launched, no test or Actions run triggered. Windows SQLite `SQLITE_READONLY` remains separate and unresolved; preserve WAL and `synchronous=FULL` pending the exact local diagnostic payload.
 - Next implementation gate: add a minimal package/dependency manifest and Host service lifecycle shell; then prove OS key custody under the actual service identity; then named-pipe caller/scope checks; then concrete WorkerExecutor + exclusive CSD ownership; finally v3 attested ingestion and end-to-end Recovery. Keep remote Reviewer Provider disconnected until recursive privacy and cross-proposal unlinkability tests pass.
+
+
+## Initial Python package metadata — 2026-11-29
+
+- Added root `pyproject.toml` with setuptools build metadata for distribution name `qqbot-individual`, version `0.1.0`, CPython `>=3.12,<3.13`, and package discovery for the existing `adapters*` and `core*` packages only. Tests are excluded. No external runtime dependency is declared.
+- Updated README to state explicitly that this metadata does not install/start a Windows service, create Host keys, or provide a production Host command.
+- Local validation: parsed the exact TOML structure and asserted project name, Python range, empty runtime dependency list and package include patterns using Python 3.13.5 `tomllib`. This is metadata syntax validation only; it is not a wheel build, package installation, Python 3.12 runtime test, or CI pass.
+- No workflow was dispatched and no new test was triggered. Existing workflow path filters do not include root `pyproject.toml`; avoiding a potentially billable hosted run was intentional.
+- No service lifecycle, Host entrypoint, CSD database open, key provisioning, or runtime behavior was added. Do not describe the Host as executable/production-ready.
+- Next: choose the Windows Service lifecycle implementation based on a bounded comparison of direct SCM integration, pywin32 and a pinned external service wrapper; verify Python 3.12 support, service identity/service-SID ACL behavior, stop/restart semantics, packaging and update behavior before adding service-specific dependencies. Then implement the narrow Host lifecycle shell with fail-closed startup and focused tests.
