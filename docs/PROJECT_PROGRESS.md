@@ -2789,3 +2789,11 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Added design §17: a distinct v3 reviewer projection using per-snapshot local source aliases, explicit claim/source allowlists, and transitive serialized-input sentinel tests. Preserve existing v2 snapshot shape/digests for historical compatibility.
 - The v3 projection must exclude all stable CSD/event/claim/proposal IDs, raw and pseudonymized locators, identity pseudonyms, key metadata, adapter/request/target refs, worker warnings/metadata, and free-form coverage notes. Source content remains untrusted; this is not a claim that identifiers embedded in content are redacted.
 - Static only. No source/test edits or test execution. See design §17.
+
+
+## Decision validator naming and exact v2 fixture correction — 2026-11-29
+
+- Corrected a naming error in earlier audit notes: current code has `_validate_decision_event_history()` and `_apply_decision()`; it does **not** have a method named `_validate_decision_event()`. The former is used by direct durable decision reads; the latter is used when applying decision projection events.
+- Confirmed the ordinary v2 regression can reuse `tests/test_csd_observation_v2.py::evidence()` plus the strict normal proposal payload shape from `tests/test_csd_cognitive.py::CognitiveMemoryStoreTests.proposal()`. Must append a normal `PROPOSAL_EVENT`, not a grounded proposal, then call `evaluate_proposal()` and assert accepted memory lineage.
+- Decision evidence tamper test should alter a semantic invariant such as `untrusted=true` to false while recomputing ordinary payload/event hashes. Do not claim legacy v2 detects a fully self-consistent rewrite with every self-asserted digest updated; v2 has no host MAC. Test direct `get_event(decision_id)` through history validation and independently exercise `_apply_decision` during projection/replay.
+- Design §18 records exact fixture construction and the distinction between invalid evidence and missing evidence. No code/test change or execution.
