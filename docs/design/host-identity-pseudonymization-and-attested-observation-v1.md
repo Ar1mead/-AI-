@@ -817,3 +817,43 @@ This is a real security-relevant default, not proof that the owner's current Bil
 - The current SurfCore bridge launcher is not reusable as that Worker launcher without redesign: its full process.env inheritance violates the intended least-privilege worker boundary.
 - Keep CSD v1/v2 explicitly legacy/unattested. The public in-process v1/v2 ingress and decision-evidence semantic-validation gaps in §23.6–§23.7 remain open.
 - No source/test files were changed and no tests were executed. This is pinned-source static analysis, not a local runtime trace, AppContainer token inspection, or verification of the owner's effective Bilibili permission override.
+
+
+## 25. Ordinary memory proposal v2-evidence validator dispatch defect — 2026-11-29
+
+### 25.1 Source path
+
+Static inspection of the current branch identifies a concrete validator dispatch defect:
+
+1. A v2 observation is accepted by the observation append/projection path through _validate_observation_v2_event().
+2. When an ordinary PROPOSAL_EVENT is appended, _validate_existing_evidence_history() allows both OBSERVATION_EVENT and OBSERVATION_EVENT_V2. For an existing observation it calls get_event(), which follows the event's authoritative local integrity path and validates v2 with _validate_observation_v2_event().
+3. Later, evaluate_proposal() iterates ordinary proposal evidence IDs. It explicitly accepts either OBSERVATION_EVENT or OBSERVATION_EVENT_V2 by event type, but then unconditionally calls _validate_observation(evidence_record["payload"]).
+4. _validate_observation() is the strict v1 validator: it requires exactly the six v1 keys observation_id, observation_kind, content, source_ref, observed_at, and coverage. A valid v2 payload contains the additional provenance, digest, timing, modality, and trust fields, so it fails the v1 exact-key check.
+
+Relevant source locations in core/csd/cognitive.py at this audit:
+
+- _validate_existing_evidence_history(): around lines 549–576.
+- _validate_observation() and _validate_observation_v2(): around lines 1240–1365.
+- _validate_observation_v2_event(): around lines 1367–1375.
+- _apply_projection_event() dispatches v1 and v2 separately: around lines 1700–1720.
+- evaluate_proposal(): around lines 2226–2280; the unconditional v1 call is around line 2272.
+
+### 25.2 Why this is a real defect, not merely missing support
+
+The ordinary proposal path explicitly permits v2 event types before applying the wrong validator. The grounded-memory path has a separate _evaluate_grounded_claims() branch and correctly dispatches v1/v2 validation based on the referenced observation event type. Therefore v2 observation support exists elsewhere in the same CSD implementation, but ordinary memory proposals do not correctly share that dispatch.
+
+The expected consequence is that an ordinary proposal may be successfully appended with a valid v2 evidence reference, then raise ValueError during evaluate_proposal() instead of reaching its normal accepted/rejected/needs_more_evidence decision. This conclusion follows from the exact-key v1 schema and the unconditional v1 call; it has not been reproduced by running the test suite in this audit.
+
+### 25.3 Test coverage gap
+
+- tests/test_csd_observation_v2.py covers v1/v2 append and Recovery, and test_grounded_pipeline_can_use_v2_text_observation() proves the grounded pipeline can evaluate a v2-backed proposal.
+- tests/test_csd_proposal_pipeline.py exercises ordinary MemoryProposalPipeline evaluation only with a v1 observation fixture.
+- No inspected test combines an ordinary PROPOSAL_EVENT / MemoryProposalPipeline proposal with a valid OBSERVATION_EVENT_V2 evidence event.
+
+### 25.4 Required correction and regression gate
+
+When code changes are permitted, add one shared observation-event validator dispatcher that accepts a complete CognitiveEvent (or event type plus payload) and calls the exact v1 or v2 validator. Reuse it at ordinary proposal evaluation and the other evidence-validation boundaries; do not duplicate ad hoc event-type branches.
+
+Add a focused regression that appends a valid v2 observation, creates an ordinary memory proposal referencing it, and asserts deterministic evaluation reaches the expected outcome. Include a malformed/tampered v2 control case proving the v2 validator still rejects invalid content. Keep the separate decision-history and _apply_decision() referenced-evidence integrity gap from §23.6 open until the shared historical evidence helper is implemented.
+
+No source/test change or test execution was performed. This is a source-level defect finding. Do not mark the proposed regression as passing. The Billing/Actions gate remains in force.
