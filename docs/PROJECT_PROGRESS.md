@@ -2897,3 +2897,13 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Existing tests cover ordinary proposal evaluation with v1 evidence and grounded proposal evaluation with v2 text evidence; no test covers ordinary MemoryProposalPipeline + v2 evidence.
 - Required future correction: one shared event-type-aware v1/v2 observation validator, used by ordinary proposal evaluation and other evidence boundaries; add valid-v2 and malformed-v2 regression cases.
 - No source/test changes and no test execution. This is a static code-path finding, not a passing regression. Billing/Actions gate remains closed pending owner recheck.
+
+
+## Cross-episode reviewer identifier minimization gap — 2026-11-29
+
+- Static inspection of core/csd/cross_episode_review.py found that the provider DTO excludes account_ref but still includes stable identifiers: proposal_id/proposal_event_id, claim_id, evidence_event_id, source event_id, observation_id, adapter_id, external_ref, source_ref, source_artifact_ref and content_digest. It also passes the complete persisted claim mapping rather than a reviewer-specific allowlisted DTO.
+- The provider-facing support/counter reference keys are local aliases, but they do not replace the persistent identifiers elsewhere in the same review_input.
+- tests/test_csd_cross_episode_review.py::test_review_input_excludes_opaque_account_identity only checks that account_ref is absent; it does not check other durable IDs or nested claim evidence.
+- This is a privacy/minimization gap in the reviewer projection, not evidence that the reviewer has direct CSD/action access. The provider still receives no store handle.
+- Required future correction: explicit reviewer-only field allowlist; proposal/claim/source/evidence snapshot-scoped aliases; alias-to-canonical mapping remains Host-local; remove stable source/resource references and digests unless justified. Add serialized-input leakage and cross-proposal alias tests.
+- No source/test changes or test execution. Keep open until the model-visible DTO is actually minimized and regression-tested.
