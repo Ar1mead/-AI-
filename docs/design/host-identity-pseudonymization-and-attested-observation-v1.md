@@ -1102,3 +1102,12 @@ A same-user interactive Host process is useful only as a development harness. It
 7. Run Windows end-to-end tests under the actual service identity; mocked/in-process tests alone cannot establish the process boundary.
 
 Do not start a generic RPC framework, do not put Host secrets in DSH/SurfCore, and do not connect the remote cross-episode reviewer provider before the complete privacy boundary and recursive leak/unlinkability tests pass. This audit is static: no service was installed or launched, no local DSH process was inspected live, and no code or tests were changed or executed.
+
+
+## 31. Initial Python package metadata — 2026-11-29
+
+- Added root `pyproject.toml`: setuptools build backend, distribution `qqbot-individual` version `0.1.0`, CPython `>=3.12,<3.13`, packages discovered from the existing `adapters*` and `core*` namespaces, tests excluded, no declared third-party runtime dependencies.
+- This is a packaging baseline only. It does not add a `qqbot-host` command, Host composition root, Windows Service, key provider, CSD ownership enforcement or IPC server.
+- The exact TOML was parsed and key metadata assertions passed locally with Python 3.13.5 `tomllib`. No wheel build/install, Python 3.12 runtime verification, unit tests or hosted CI run was performed.
+- README now states the above limitations to prevent package metadata from being mistaken for a deployable Host.
+- Next decision gate: compare (a) direct Windows Service Control Manager integration, (b) pywin32 service hosting, and (c) a pinned external service wrapper. Compare service SID and account configuration, DPAPI/profile availability, service stop/restart and crash recovery, Python 3.12 compatibility, binary/dependency pinning, installation/update/uninstall and operational complexity. Select only after this review; do not add a service dependency speculatively.
