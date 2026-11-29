@@ -5,6 +5,7 @@ This module does not open CSD, provision keys, launch Workers, or create IPC.
 from __future__ import annotations
 
 import ctypes
+import math
 import os
 import re
 import threading
@@ -77,7 +78,13 @@ class _NativeStopSignal:
         else:
             if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout < 0:
                 raise ValueError("timeout must be a non-negative number or None")
-            timeout_ms = min(int(timeout * 1000), INFINITE - 1)
+            if not math.isfinite(timeout):
+                raise ValueError("timeout must be finite")
+            timeout_ms = (
+                INFINITE - 1
+                if timeout >= (INFINITE - 1) / 1000
+                else int(timeout * 1000)
+            )
         result = self._api.wait_for_single_object(self._handle, timeout_ms)
         if result == 0:
             return True
@@ -247,6 +254,10 @@ def run_windows_service(
             service_body(signal, mark_running)
             if not running_marked:
                 raise WindowsServiceError("service_body returned before marking the service RUNNING")
+            if not stop_requested:
+                raise WindowsServiceError(
+                    "service_body returned without a STOP or SHUTDOWN request"
+                )
         except BaseException as exc:
             callback_errors.append(exc)
         finally:
