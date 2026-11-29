@@ -24,7 +24,7 @@ The runtime, model, and platform adapters are replaceable infrastructure. The lo
 
 ## Python package metadata
 
-The repository now includes a minimal `pyproject.toml` for installing the existing `core` and `adapters` Python packages on CPython 3.12.x. It does not yet install or start a Windows service, create Host keys, or expose a production Host command. Those capabilities remain separate implementation gates.
+The repository now includes a minimal `pyproject.toml` for installing the existing `core`, `adapters`, and `qqbot_host` Python packages on CPython 3.12.x. `qqbot_host` currently contains only a Windows SCM lifecycle shell; there is no production Host composition root or installer. It does not yet start a working Host, create Host keys, or expose a production Host command. Those capabilities remain separate implementation gates.
 
 ## Current phase
 
