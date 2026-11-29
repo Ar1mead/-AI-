@@ -1629,3 +1629,7 @@ The dirty state is therefore explained by five add/add paths with different blob
 - 本轮只重新读取文件、检查 PR/Workflow filter，并确认 GitHub 远程写工具可用；未修改源代码或测试，未运行测试，未 dispatch/rerun，未改变 PR 状态或分支历史。
 - 没有任何测试被标记为通过。SQLite readonly 问题仍独立待证据，不改 WAL/`synchronous=FULL`，不加猜测性 retry/锁，不删除 sidecar。
 - 下一步：先确认 Actions Billing 与 Runner 容量；确认后再实施三个窄范围代码/测试修复并执行真实验证。若本地执行环境仍不可用，再评估安全的远程验证方案，但不得绕过 Actions 容量门槛。
+
+
+### 更正：本轮文档提交
+- 本轮确实在现有 feature 分支上产生了两个仅涉及项目文档的普通提交（分别更新进度文档和交接文档），因此分支历史正常向前增加，并非“分支历史未改变”；没有 rebase、force-push 或历史重写。PR #1 的状态和 base/head 设置未被更改，源代码与测试文件未修改。
