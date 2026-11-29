@@ -2888,3 +2888,12 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Updated conclusion: the missing QQBOT production Worker composition is not hidden inside SurfCore v0.8.8. SurfCore's bridge child process, in-process extensions, and DSH per-command sandbox are three different mechanisms. None wires QQBOT WorkerHost → Windows AppContainer executor → Host validation → CSD attested append.
 - Architecture details and source references are in design §24. No source/test changes and no tests executed. No local config was read or modified.
 - Next: inspect QQBOT's remaining internal correctness gaps statically (v2 proposal validator dispatch; shared decision-evidence payload validation; reviewer snapshot-local alias/allowlist), while the Billing/Actions gate remains closed. Do not make source/test changes or trigger Actions until Billing is rechecked.
+
+
+## Ordinary proposal v2-evidence validator dispatch defect — 2026-11-29
+
+- Static source review confirmed a concrete defect in core/csd/cognitive.py: ordinary PROPOSAL_EVENT append permits both v1 and v2 observation evidence and validates existing records through get_event(); evaluate_proposal() again permits both event types, but then unconditionally calls the strict v1 _validate_observation() validator.
+- A valid v2 payload has additional provenance/digest/modality/timing fields and therefore fails the v1 validator's exact-six-key schema check. The ordinary proposal evaluation path can raise ValueError rather than reach its decision outcome.
+- Existing tests cover ordinary proposal evaluation with v1 evidence and grounded proposal evaluation with v2 text evidence; no test covers ordinary MemoryProposalPipeline + v2 evidence.
+- Required future correction: one shared event-type-aware v1/v2 observation validator, used by ordinary proposal evaluation and other evidence boundaries; add valid-v2 and malformed-v2 regression cases.
+- No source/test changes and no test execution. This is a static code-path finding, not a passing regression. Billing/Actions gate remains closed pending owner recheck.
