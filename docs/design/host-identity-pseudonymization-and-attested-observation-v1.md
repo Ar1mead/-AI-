@@ -1204,3 +1204,8 @@ Fake-API tests now cover event creation failure, handler registration failure, f
 
 These tests have not been executed in a full CPython 3.12 checkout, and no native Windows SCM/ABI run has occurred. No Actions run was triggered. The workflow still excludes the Host package and its focused test. Native validation remains mandatory before production use, especially callback ABI/structure layout, event-signal failure behavior, bounded stop progress, virtual service identity, ACL and DPAPI.
 
+
+#### 33.2.1 Stop-signal failure limitation
+
+A regression now covers the handler returning `ERROR_GEN_FAILURE` when stop-signal `set()` fails, and verifies that a service body which independently returns is eventually reported as failed (test commit `e5dac37c512e47380d877bea411aa43d9dbc4456`). This is not proof that an indefinitely blocked `StopSignal.wait(None)` can recover after the signal primitive itself fails. In that case the service may remain in RUNNING because no wake-up was delivered. Before production use, reconsider using a process-local `threading.Event` (the SCM callback and service body run in the same Python process) or define and test an explicit bounded fallback. Do not treat ERROR_GEN_FAILURE alone as a complete shutdown mechanism.
+
