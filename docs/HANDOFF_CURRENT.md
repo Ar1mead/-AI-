@@ -2117,3 +2117,15 @@ A focused audit of core/csd/cross_episode_review.py, core/csd/accepted_claim_ref
 Next code design should create a reviewer-only allowlisted DTO and snapshot-scoped aliases for proposal/claim/source/evidence references. The alias-to-canonical map must remain Host-local and must not enter provider input, provider output, durable review payloads or logs. The rebuilt DTO must remain deterministic at the same historical boundary so digest validation/recovery can reproduce it without exposing persistent IDs.
 
 No source/test changes or tests were run. Continue static review of decision-history evidence validation and the actual CSD append/replay boundaries. Billing/Actions gate remains unchanged.
+
+
+## 2026-11-29 follow-on — decision evidence validation boundaries
+
+The next static pass confirmed the previously noted evidence-history gap at both decision boundaries:
+
+- get_event() checks the decision event's own durable envelope and then calls _validate_decision_event_history(). That history validator verifies proposal lineage and evidence references, but for existing evidence rows it only queries sequence/event_type; it does not integrity-read the referenced observation payload.
+- _apply_decision() also checks evidence IDs and event types via direct SQL but does not validate the referenced observation's payload/envelope before applying the decision projection.
+- Recovery's sequential observation replay does validate observation events on their own path. Do not misstate this as Recovery accepting corrupt observation history. The gap is that the decision boundaries themselves do not share an authoritative referenced-evidence validator, leaving direct decision reads and alternate projection entrypoints weaker.
+- Future fix: one transaction-aware evidence helper shared by _validate_decision_event_history() and _apply_decision(), with historical sequence checks, authoritative event integrity/schema validation, v1/v2 dispatch, and explicit missing-evidence rules. A corrupt existing event must never be downgraded to "missing evidence".
+
+No source/test changes or tests were run. Continue documenting before code edits while Actions/Billing remains gated.
