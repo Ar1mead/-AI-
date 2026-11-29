@@ -291,6 +291,56 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
             ],
         )
 
+    def test_stop_pending_callback_failure_is_recorded_before_stopped_status(self):
+        api = FakeApi()
+        api.fail_status_calls = {3}
+        callback_error_entered = threading.Event()
+        release_callback_error = threading.Event()
+        callback_threads = []
+        release_threads = []
+
+        def paused_last_error(message):
+            if message == "SetServiceStatus failed":
+                callback_error_entered.set()
+                if not release_callback_error.wait(2):
+                    raise AssertionError("callback error release timed out")
+            return OSError(message)
+
+        api.last_error = paused_last_error
+
+        def body(signal, mark_running):
+            mark_running()
+            callback = threading.Thread(
+                target=lambda: api.handler(SERVICE_CONTROL_STOP, 0, None, None)
+            )
+            callback_threads.append(callback)
+            callback.start()
+            self.assertTrue(signal.wait(2))
+            self.assertTrue(callback_error_entered.wait(2))
+
+            def release_error():
+                time.sleep(0.05)
+                release_callback_error.set()
+
+            releaser = threading.Thread(target=release_error)
+            release_threads.append(releaser)
+            releaser.start()
+            # Return while the STOP callback is still handling its failed
+            # STOP_PENDING report. The terminal status must include that error.
+
+        with self.assertRaises(WindowsServiceError):
+            run_windows_service("QQBOTHost", body, api=api)
+
+        for thread in callback_threads + release_threads:
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+        self.assertEqual(
+            [item[0] for item in api.statuses],
+            [SERVICE_START_PENDING, SERVICE_RUNNING, SERVICE_STOPPED],
+        )
+        self.assertNotEqual(api.statuses[-1][2], 0)
+        self.assertNotEqual(api.statuses[-1][3], 0)
+
     def test_dispatcher_failure_is_propagated(self):
         api = FakeApi()
         api.dispatch_result = False
