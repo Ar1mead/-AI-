@@ -1879,3 +1879,11 @@ No runtime/test/workflow changes; no tests run. The 2026-12-02 Billing/hosted-ru
 The current source has `_validate_decision_event_history()` and `_apply_decision()`; it does **not** define `_validate_decision_event()`. Earlier handoff wording using the latter name was inaccurate. Direct `get_event(decision_id)` runs the history validator; projection replay invokes `_apply_decision`. Both need independent evidence payload revalidation.
 
 Exact ordinary v2 proposal and decision-history tamper fixture details are now in design §18. For the v2 corruption test, mutate a semantic invariant (e.g. `untrusted=false`) while recomputing ordinary payload/event hashes. Legacy v2 cannot detect a fully self-consistent malicious rewrite of all self-asserted digests because it has no host MAC. No code/tests changed or ran.
+
+
+## Additional static audit — upstream DTO limits
+
+- Read the local SurfCore QQ observation journal and its observation policy. It applies injected-key domain-separated HMAC pseudonyms for QQ account/conversation/sender/source-message/record refs, but only checks raw refs as non-empty; it does not enforce raw UTF-8 byte limits or provision the key. Its fixed 72-character pseudonym format is not a raw input bound and is not the v3 format.
+- QQ content is capped at 16,000 code points by its current policy; SurfCore mapper allows 256,000 Python characters; Bilibili mapper still accepts non-empty raw identity/resource refs. Journal default file cap is 64 MiB and page size max 500. Journal is local JSONL only and is not wired into CSD host attestation.
+- Design §19 now records these facts and explicitly leaves v3 raw-ref/envelope/nonce/key-ID limits unresolved pending authoritative upstream limits. Do not guess field lengths or treat characters as UTF-8 bytes.
+- No code/test changes or test execution.
