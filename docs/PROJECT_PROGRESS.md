@@ -1,10 +1,10 @@
 # Project Progress Ledger
 
 > Repository: `Ar1mead/QQBOT`  
-> Last updated: 2026-11-28 (UTC+08:00)  
+> Last updated: 2026-11-29 (UTC+08:00)  
 > Active development branch: `feature/csd-cognitive-memory-slice`  
-> Latest code/test checkpoint: `777ba9d2ef7a2c0e3b25300ebe018571d9cbc50e` (mixed memory/motivation/goal Recovery-after-reopen regression added; not executed)  
-> Live branch / PR #1 head verified 2026-11-28: `acd115db970ffde0ddb04bf760c469dc0608233a` (documentation-only commits after the code/test checkpoint)  
+> Latest code/test checkpoint: `4f2c92772f31f4315e25320d193b72d86511b2c6` (Windows worker path/cleanup regression corrections and CSD persistence test-fixture corrections; verified by Run #825)  
+> Live branch / PR #1 head verified 2026-11-29: `bf1d1010e3352a8dcecefd34e474523aab78cb2f` (CI path-filter correction; Run #825 passed on this exact head)  
 > Live branch / PR #1 head: always fetch the current GitHub ref; this ledger records code checkpoints, not a substitute for live ref verification.  
 > Default branch: `main`  
 > PR #1 policy: Draft / Open / Unmerged — never merge.
@@ -2651,3 +2651,37 @@ The dirty state is therefore explained by five add/add paths with different blob
 
 ### Clarification — documentation commits
 - This audit did create two documentation-only commits on the existing feature branch (one updating each project document). Therefore the branch history was extended normally; it was not rewritten. PR #1 status/settings were not changed, and no source/test files were modified.
+
+
+## Live verification and remediation — 2026-11-29 (Run #825)
+
+### Live GitHub state
+- Active branch: `feature/csd-cognitive-memory-slice`.
+- Branch / PR #1 head at the end of the implementation and CI verification: `bf1d1010e3352a8dcecefd34e474523aab78cb2f`.
+- PR #1: Open / Draft / Unmerged; base=`main`; head=`feature/csd-cognitive-memory-slice`. Mergeable is false/dirty. The PR was not merged, closed, converted to Ready, retargeted, rebased, force-pushed, or history-rewritten.
+- Repository is Public. Billing usage details could not be read through the connected GitHub interface; do not infer remaining included minutes or charges from the Actions run alone. Hosted Ubuntu and Windows runners were demonstrably allocated and completed Run #825 on 2026-11-29.
+
+### Actions evidence — full matrix passed
+- Run #825, ID `46250850820`, push event, head SHA `bf1d1010e3352a8dcecefd34e474523aab78cb2f`: **completed / success**.
+- Ubuntu job: completed / success. Full discovery: `Ran 655 tests`, `OK (skipped=21)`.
+- Windows job: completed / success. Full discovery: `Ran 655 tests`, `OK (skipped=6)`.
+- Both jobs' step summaries show all configured steps successful, including compile, focused cognitive suites, worker cleanup, worker launch plan, cross-episode review, persistence baseline, and full test discovery.
+- This is actual GitHub-hosted execution evidence. It supersedes the earlier handoff claim that the latest runs failed before runner allocation. Billing usage itself remains unverified; no billing setting or payment method was changed.
+
+### Remediation committed and verified
+1. Commit `687343ce6c1d4cd2fe1fc4b0b4107e64a45cbae3`: fixed the two Linux close-failure test fixtures by mocking the corresponding module's `ctypes.get_last_error` (alongside the existing `WinError` mock); corrected the Windows launch-plan comparison to compare resolved targets with resolved pinned paths while keeping metadata validation lexical; added a module-local path-proxy normalization regression. Existing lstat, link/reparse, regular-file, root-containment, and digest checks were retained.
+2. Commit `ad49fb690066cef96116b59cd7a1eb59492c49c3`: corrected launch-plan test expectations to compare returned canonical paths against `realpath`; qualified the joined CSD review-test query fields (`e.payload_ref`, `p.payload_json`, and the other selected event columns) to remove SQLite's ambiguous-column error.
+3. Commit `4f2c92772f31f4315e25320d193b72d86511b2c6`: repaired three `tests/test_csd_store.py` fixture issues without changing production SQLite code: imported `json`; included `BEGIN IMMEDIATE` in the expected transaction statement sequence; and changed the preopened-connection concurrency test so each SQLite connection is created and used on its own worker thread, with a barrier ensuring all connections are open before concurrent writes. This preserves SQLite's default same-thread guard rather than weakening it.
+4. Commit `bf1d1010e3352a8dcecefd34e474523aab78cb2f`: added `tests/test_csd_store.py` to both push and pull-request path filters in `.github/workflows/csd-cognitive-slice.yml`. The workflow already ran this test file as a job step but previously did not automatically trigger when that test file alone changed.
+
+### Failure history and interpretation
+- Run #823 (`687343c...`) exposed the original Linux `get_last_error` mock omission, Windows realpath-vs-lexical-path test expectation, and the ambiguous `payload_ref` query.
+- Run #824 (`ad49fb...`) confirmed the query fix but exposed the remaining realpath test expectation and three pre-existing persistence test-fixture issues.
+- Run #825 (`bf1d101...`) passed the complete Ubuntu/Windows matrix and full test discovery on both platforms.
+- The user-reported Windows `sqlite3.OperationalError: attempt to write a readonly database` remains a separate unresolved report. Run #825 passing the repository's persistence suite does not independently reproduce or disprove that local WorkBuddy/Windows environment failure. Do not change WAL or `synchronous=FULL`, add speculative retries/locks, or delete SQLite sidecars without the exact local traceback, SQLite error code/name, and DB/sidecar path diagnostics.
+
+### Current project gate and next work
+- The Windows worker cleanup and launch-plan CI blockers are resolved at the verified Run #825 head.
+- The generic CSD persistence test fixtures now pass on Ubuntu and Windows. Keep the user-reported readonly-database investigation separate.
+- Resume the cognitive architecture roadmap: design and adversarially test decision-time revalidation for cross-episode candidates; explicitly account for the complete matching review set and fail closed on conflicting/non-identical opinions; only then design the CSD-owned, versioned preference/self-model revision event/reducer and its Recovery tests. Pending proposals and advisory reviews remain shadow-only and must not alter accepted identity, preferences, goals, or Life Engine ranking.
+- Keep PR #1 Open / Draft / Unmerged with base `main`. Never merge or rewrite history.

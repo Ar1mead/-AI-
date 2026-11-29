@@ -1,11 +1,11 @@
 # 个体 AI 项目 — 当前交接入口
 
-**最后核对：** 2026-11-28（UTC+08:00）  
+**最后核对：** 2026-11-29（UTC+08:00）  
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
-**最近代码/测试提交：** `777ba9d2ef7a2c0e3b25300ebe018571d9cbc50e`（混合记忆/动机/目标 Recovery 与重开回归测试；尚未执行）  
-**本轮同步前实时分支 / PR #1 head（2026-11-28）：** `f5bf1a8c7d8664ea64f0b518d82f3b77ee978a03`  
-**PR：** #1 — Open / Draft / Unmerged（本次实时读取确认）  
+**最近代码/测试提交：** `4f2c92772f31f4315e25320d193b72d86511b2c6`（Worker 路径/句柄测试与 CSD 持久化测试夹具修正；Run #825 验证通过）  
+**本轮实时分支 / PR #1 head：** `bf1d1010e3352a8dcecefd34e474523aab78cb2f`（workflow path-filter 修正；Run #825 在此 SHA 通过）  
+**PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
 
@@ -1633,3 +1633,54 @@ The dirty state is therefore explained by five add/add paths with different blob
 
 ### 更正：本轮文档提交
 - 本轮确实在现有 feature 分支上产生了两个仅涉及项目文档的普通提交（分别更新进度文档和交接文档），因此分支历史正常向前增加，并非“分支历史未改变”；没有 rebase、force-push 或历史重写。PR #1 的状态和 base/head 设置未被更改，源代码与测试文件未修改。
+
+
+## Live continuation checkpoint — 2026-11-29 (Run #825: fixes and full matrix verification)
+
+### 当前远端状态
+- 活动分支：`feature/csd-cognitive-memory-slice`。
+- 当前已核实 HEAD / PR #1 head：`bf1d1010e3352a8dcecefd34e474523aab78cb2f`。
+- PR #1：Open / Draft / Unmerged；base=`main`；head=`feature/csd-cognitive-memory-slice`；mergeable=false/dirty。禁止 merge、close、转 Ready、改 base、rebase、force-push、重写历史或 sync fork。
+- 仓库 Public。GitHub 连接器不能读取 Billing usage 细节；不要推测剩余额度或收费。实际 hosted Ubuntu 与 Windows Runner 已在 2026-11-29 成功分配并完成 Run #825。
+
+### Run #825 — 完整矩阵通过
+- Run #825，ID `46250850820`，push，head SHA `bf1d1010e3352a8dcecefd34e474523aab78cb2f`：completed / success。
+- Ubuntu：completed / success；完整发现 `Ran 655 tests`，`OK (skipped=21)`。
+- Windows：completed / success；完整发现 `Ran 655 tests`，`OK (skipped=6)`。
+- 两个平台所有配置步骤均成功；包含编译、认知/动机/目标、Worker cleanup、Worker launch plan、cross-episode review、CSD persistence baseline 和完整测试发现。
+- 这是 GitHub Hosted Runner 实际执行结果，不是静态推断。Billing 余额本身仍无法读取；没有修改任何账单设置或支付方式。
+
+### 本轮代码/测试修正
+1. `687343ce6c1d4cd2fe1fc4b0b4107e64a45cbae3`：
+   - 两个 Linux close-failure 测试补充对应模块的 `ctypes.get_last_error` mock，保留原 `WinError` mock。
+   - Worker launch plan 将已解析目标路径与 pinned 路径的 realpath 比较；metadata 仍按 lexical abspath 校验。
+   - 增加只替换 `windows_launch_plan` 模块自身 `os` 引用的 path-proxy 归一化测试，不修改全局共享 `os.path`。
+   - 保留 lstat、逐段 symlink/reparse、regular-file、root containment 和 digest 验证。
+2. `ad49fb690066cef96116b59cd7a1eb59492c49c3`：
+   - launch-plan 测试改为用 realpath 期望值核对返回的 canonical application/entrypoint/current-directory。
+   - cross-episode review tampering 测试 SQL 明确限定 `e.payload_ref`、`p.payload_json` 等列，消除 join 后的 ambiguous column。
+3. `4f2c92772f31f4315e25320d193b72d86511b2c6`：
+   - `tests/test_csd_store.py` 补 `json` 导入。
+   - 事务失败测试预期加入 `BEGIN IMMEDIATE`。
+   - 并发连接测试改为每个连接在实际使用它的 worker thread 中创建；通过 barrier 确保全部 8 个连接预先打开后才并发写入。没有关闭 SQLite 默认的 same-thread 检查，也没有改生产 SQLite 代码。
+4. `bf1d1010e3352a8dcecefd34e474523aab78cb2f`：
+   - 将 `tests/test_csd_store.py` 加入 workflow 的 push 与 pull_request 两套 path filters。之前 workflow 有执行该测试的 step，却没有在该测试文件单独变化时触发 workflow。
+
+### 失败历史与解释
+- Run #823（head `687343c...`）：原始 Linux get_last_error mock 问题、Windows realpath 与 lexical path 期望不一致，以及 review SQL ambiguous column。
+- Run #824（head `ad49fb...`）：SQL 修正通过；仍暴露 launch-plan 测试期望和三个 persistence 测试夹具问题。
+- Run #825（head `bf1d101...`）：Ubuntu/Windows 完整矩阵与两端 655-test full discovery 均成功。
+- 用户此前报告的 Windows `sqlite3.OperationalError: attempt to write a readonly database` 是独立现场问题。Run #825 的 persistence tests 通过，并不能独立复现或否定用户 WorkBuddy/Windows 环境中的 readonly 报错。没有完整本地 traceback、SQLite error code/name 和 DB/sidecar 路径诊断前，不改 WAL、`synchronous=FULL`，不加 speculative retry/锁，不删 sidecar。
+
+### 下一窗口必须从这里继续
+1. 开始先重新读取本文件与 `docs/PROJECT_PROGRESS.md`，并实时核对 branch HEAD、PR #1 和 Actions；不要把本 checkpoint SHA 当成永远最新。
+2. Worker cleanup / launch-plan 的 CI 阻塞已在 Run #825 解决，不要重复修复或把测试状态降回未验证。
+3. 单独保留 Windows readonly 数据库问题，等待用户提供 WorkBuddy 完整 traceback、SQLite error code/name、数据库和 sidecar 的实际路径/属性；不要用 CI 通过替代本地现场诊断。
+4. 恢复认知架构路线：先设计并测试 cross-episode 候选的 decision-time evidence revalidation；必须完整核对匹配 review event set，多个不一致意见时 fail closed。完成后再设计 CSD-owned、versioned preference/self-model revision event/reducer 与 Recovery tests。
+5. Pending proposal 与 advisory review 继续 shadow-only，不得改变 accepted identity、preferences、goals 或 Life Engine ranking。
+6. PR #1 必须保持 Open / Draft / Unmerged、base=`main`。不 merge、不关闭、不转 Ready、不改 base、不 rebase、不 force-push、不重写历史。
+
+### 本轮操作边界
+- 本轮提交了三个代码/测试/CI 普通 fast-forward commits（`687343c`、`ad49fb6`、`4f2c927`、`bf1d101` 共四个依次提交）；没有 rebase、force-push 或 history rewrite。
+- 仅在现有 feature branch 上推进；PR #1 元数据未被更改。
+- 没有运行本地测试；所有通过结论均来自 Run #825 的 GitHub Ubuntu/Windows 实际运行日志。
