@@ -1557,3 +1557,31 @@ When the connection is already in a transaction, `get_event()` reuses it rather 
 - Use the same resolver from decision history validation and `_apply_decision()`. This closes the actual inconsistency while preserving the already-correct observation event-local validation in Recovery.
 
 No source/test changes or execution are claimed. This section supersedes any implication in §3.35 that a new low-level event-integrity decoder is necessarily required.
+
+
+## 3.38 Current implementation gap confirmed against live source (2026-11-29)
+
+A current-HEAD read of `core/csd/cross_episode_review.py` confirms that the §3.36 privacy contract is not yet implemented.
+
+### Provider-visible fields currently disclosed
+- Proposal metadata: `proposal_id`, `proposal_event_id`, `proposal_sequence`, and `based_on_state_version`.
+- Claim/reference metadata: `claim_id`, `claim_digest`, and each evidence span's `event_id`.
+- Source metadata: event ID/type/sequence/occurred-at/source plus observation ID, adapter ID/version, platform, external/source/artifact references, observed/received timestamps, coverage, extraction method, content digest and untrusted marker when present.
+- The existing `support-01` / `counter_evidence-01` keys are positional labels only. They do not anonymize canonical identifiers elsewhere in the same input and do not prove cross-proposal unlinkability.
+
+The only focused privacy assertion currently identified in `tests/test_csd_cross_episode_review.py` checks that the string `account_ref` is absent. It does not recursively inspect the serialized provider DTO or prove alias isolation.
+
+### Required correction
+Implement the §3.36 allowlisted projection end-to-end, not a field-name redaction patch. Canonical identifiers may be used internally to rebuild and validate evidence, but provider input must expose only per-snapshot aliases and the minimum content/provenance needed for the review task. Alias mapping remains transient in trusted Host memory, deterministic for the same exact historical snapshot, and unlinkable across different proposals even when they share the same source event. Validate returned aliases against the exact snapshot; reject unknown, duplicate, cross-snapshot and type-confused values.
+
+Do not persist canonical IDs, stable cross-call digests, or alias maps in reviewer input/output, durable review events, logs or diagnostics. Durable CSD event-local validation and Recovery must reconstruct the reviewed historical snapshot from CSD-owned references without storing a model-visible canonical-ID map. Keep internal CSD audit binding distinct from the model-facing DTO; the current durable `proposal_id`, `proposal_event_id`, sequence and digests are internal linkage and must not be copied into provider input.
+
+### Verification requirements
+- Recursively inspect the complete serialized provider input for all canonical IDs, external/source/artifact references and stable digest classes, including nested claims and evidence spans.
+- Use the same source event in two different proposals and prove the aliases cannot correlate across proposals.
+- Rebuild the same exact historical snapshot and prove deterministic alias assignment and digest validation.
+- Reject unknown/duplicate/cross-snapshot/type-confused provider aliases.
+- Inspect provider output, persisted event payloads, logs and diagnostics for canonical IDs or alias mappings.
+- Re-run event-local validation and Recovery tests without persisting or reconstructing a model-visible canonical map.
+
+**Status:** source-level gap confirmed; no implementation or tests changed or executed. This section refines but does not replace §3.36. The Actions/Billing gate remains mandatory.
