@@ -2026,3 +2026,17 @@ Full audit and table are in design §23. No code/test files were changed and no 
 6. Recheck Billing page before any code/test changes that trigger Actions. Runner success does not prove included compute balance.
 
 Remember unresolved items: ordinary v2 proposal validator dispatch bug; semantic observation validation in decision history and _apply_decision replay; v3 reviewer snapshot-local alias/allowlist work; Windows SQLite SQLITE_READONLY root cause (do not alter WAL/synchronous/retry without full traceback/error/path).
+
+
+## 2026-11-29 follow-on — CSD evidence integrity findings
+
+A second static pass traced the observation and decision evidence validation paths:
+
+- `submit_event()` is a public, unauthenticated in-process observation ingress. v1 gets schema validation during projection application; v2 is validated at _validate_event and projection. Neither is Host-attested. This is not hash-only storage, but structural validation does not establish provenance.
+- v2 `coverage.notes` accepts arbitrary non-empty strings. v2 `untrusted: true` is caller-controlled payload data, not a cryptographic proof.
+- Direct read, duplicate acknowledgement and Recovery revalidate observation schemas. But `_validate_decision_event_history()` and `_apply_decision()` verify evidence row existence/order/type without independently loading and semantically validating each referenced observation payload at that boundary.
+- Future fix: one shared evidence-history validator should load each existing referenced observation through the authoritative integrity path, verify observation semantics and chronology, and preserve missing evidence only for the documented needs_more_evidence/rejected outcomes. Do not implement separately in two paths with divergent behavior.
+- v1/v2 remain legacy/unattested. The future v3 ingress must require verifier-backed Host attestation and a Host-only capability; caller-provided flags or co-stored public keys cannot establish trust.
+- Full details are in design §23.6–§23.7. No source/test changes and no tests run.
+
+Next exact task remains obtaining the actual installed DSH/SurfCore source/remote or a local runtime trace. The QQBOT repository does not contain the external production composition root, so do not guess how to wire the Windows executor. Also preserve the unresolved v2 proposal dispatch, replay/evidence semantic validation, reviewer snapshot alias/allowlist, and SQLite READONLY items.
