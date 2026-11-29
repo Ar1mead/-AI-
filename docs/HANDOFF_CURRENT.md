@@ -3,8 +3,8 @@
 **最后核对：** 2026-11-29（UTC+08:00）  
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
-**最近代码/测试提交：** `4f2c92772f31f4315e25320d193b72d86511b2c6`（Worker 路径/句柄测试与 CSD 持久化测试夹具修正；Run #825 验证通过）  
-**Run #825 验证的代码/CI head：** `bf1d1010e3352a8dcecefd34e474523aab78cb2f`（完整矩阵通过）  
+**最近代码/测试提交：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（CSD Shared Evidence Resolver；Run #828 Ubuntu/Windows 均通过，各发现 663 项测试）  
+**Run #828 验证的代码/CI head：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（完整矩阵通过；后续 `01963ced`、`6dc19ce` 为文档提交）  
 **分支同步说明：** Run #825 之后只有文档同步提交，未改源代码、测试或 workflow；下个窗口必须重新读取 GitHub 实时 HEAD。  
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
@@ -2436,3 +2436,50 @@ Windows local SQLite `SQLITE_READONLY` remains unresolved. Do not modify WAL, `s
 4. `docs/design/cross-episode-evidence-and-preference-revision-contract.md`
 
 After reading, verify live branch HEAD, PR #1 and latest Actions jobs. Never trust a prior SHA without checking GitHub.
+
+
+## 最新交接 — 独立 Host 部署前置条件审计完成（2026-11-29）
+
+### 实时状态（本轮重新核实）
+- 仓库：`Ar1mead/QQBOT`
+- 分支：`feature/csd-cognitive-memory-slice`
+- 本轮审计开始时 HEAD：`6dc19ce11dbd9e56990de66de47b8b2877808ceb`；本轮仅追加文档，之后必须再次读取实时分支 SHA。
+- 最近源代码/测试提交：`3b30c13f63673764c627a56741ddbe41fa0b2042`。
+- `01963ced08ea5d3acb6396531889b16f691ca0f1` 与 `6dc19ce` 相对该测试提交均为文档变更；没有未测试的源代码差异。
+- Run #828（ID `46272538927`）真实执行 checkout、compile、测试步骤；Ubuntu/Windows 均通过，每个平台 52 个 workflow steps，完整测试发现 663 项。不要为 reassurance 重跑。
+- PR #1：Open / Draft / Unmerged，base=`main`，head 与分支一致，mergeable=false。严格保持；不得 merge、close、Ready、改 base、rebase、force-push、重写历史或 sync fork。
+- 本轮没有执行测试、Actions dispatch/rerun、安装服务或修改本地 DSH/SurfCore 配置。
+
+### 本轮独立 Host 审计结论
+1. 仓库 169 个 tracked paths；根目录只有 README.md。没有 Python package/install manifest、依赖锁定文件、Host 可执行入口、安装器、Windows service 定义、named-pipe server 或生产 Host composition root。
+2. `runtime_bundle_builder.py` 构建的是 CPython 3.12 离线 Worker Bundle，不是 Host 安装包。
+3. `WorkerHost` 需要注入 WorkerExecutor，本身不创建进程。Windows AppContainer、Job Object、CreateProcess、pipe、ACL 等是底层组件；没有生产 WorkerExecutor/factory，也没有把它们与 CSD、Host 密钥服务连接起来的生产调用链。
+4. SurfCore 插件在 DSH 进程内运行；启用的 extensions 由 ExtensionHost 动态 import 并在同一进程执行。QQ bridge 虽是独立 Node 子进程，但继承完整 parent process.env，也不是 QQBOT 隔离 Worker。不能把 extension 或现有 bridge 当作 Host 信任边界。
+5. 因此现在不能安全实现 Reviewer alias：Host 的进程和密钥托管边界还不存在。
+
+### 已确定的最小生产 Host 形态
+- 一个专用、低权限 Windows service 是权威 Host 和唯一 CSD 数据库所有者。
+- Host 持有 Identity HMAC pseudonymization、Ed25519 private signer、pinned public-key verifier registry、Host policy、Worker lifecycle 和专用 CSD v3 append。
+- DSH/SurfCore 只通过一个有界 named-pipe observation request 调用 Host；Host 自己选择 adapter/operation/dispatch/runtime/权限。所有来信按不可信数据处理，服务端进行 peer PID/token/session 检查和 Host-owned target scope 授权。
+- Worker 和 DSH/SurfCore 都不能得到密钥、CSD 文件路径/句柄或 signer 能力。不要建设通用 RPC。
+- 普通同 Windows 用户会话下启动的进程只作为开发 harness；不能当作生产密钥隔离，因为同用户 DSH extension 拥有相同用户权限。
+- Windows service identity/service-SID ACL、named-pipe ACL/remote rejection、DPAPI/credential-store 在服务身份下的行为，必须在 Windows 11 实测。DPAPI/Windows Credential Manager 目前只是候选，不是已选方案。
+
+### 密钥生命周期约束
+- 首次 provisioning 是明确安装/配置步骤，在 Host service identity 下生成独立 256-bit identity HMAC key 与 Ed25519 signing keypair。
+- 正常启动绝不自动生成替代密钥；密钥缺失/损坏/不可用时停止新 ingestion 并 fail closed。
+- Stage 1A 固定 identity key ID/version；历史 identity keys 为历史 snapshot alias 重建保留；历史 Ed25519 public keys 为 CSD direct read/Recovery 保留。
+- Identity key 轮换需要显式 alias migration；签名私钥轮换也必须保留旧公钥。数据库和完整历史 key set 必须作为同一恢复集合备份，恢复后验证所有历史签名。
+- 具体 OS secret provider、service wrapper/API 尚未选定；不得把明文密钥放入 SQLite、环境变量、Worker Bundle、DSH/SurfCore 状态或日志。
+
+### 下一窗口直接任务
+1. 在不改动现有 Worker bundle 语义的前提下，设计最小 Python package/install/dependency manifest。
+2. 对比并选定 Windows service lifecycle 实现方式；验证专用 service identity、service SID ACL 和密钥存储/恢复。
+3. 建立最小 Host bootstrap 与单一 named-pipe typed observation API，不做通用 RPC。
+4. 让 Host 独占 CSD 数据库并组装真实 WorkerExecutor；完成 Host→Worker→pseudonymize→Ed25519 sign→CSD v3 append 的 Windows 端到端测试。
+5. 之后再做 snapshot-scoped reviewer aliases、严格 DTO allowlist、durable review event 隐私重构和递归泄露/不可关联性测试。
+
+### 独立未解决问题
+- Windows SQLite `SQLITE_READONLY` 仍未解决。未取得精确 traceback、SQLite error code/name、DB 与 sidecar 路径前，不改变 WAL、`synchronous=FULL`、锁或重试策略。
+- Host v3 attestation/ingestion 尚未实现；Reviewer Provider 继续保持断开。
+- PR #1 必须继续 Open / Draft / Unmerged，base=`main`。
