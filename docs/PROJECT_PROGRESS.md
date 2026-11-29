@@ -3156,9 +3156,9 @@ The alias contract cannot safely be implemented as plain SHA-256 or as a simple 
 5. **Host/Worker trust boundary:** design exists, but there is no production end-to-end Host→Worker→pseudonymize→sign→CSD integration. Local IPC, consent/revocation, peer validation, and shutdown/replay behavior remain pre-implementation gates.
 
 ### Recommended next work unit
-Do not start by editing Reviewer DTO fields. First perform a bounded source audit of executable entrypoints, packaging/install layout, runtime ownership, current process launch and configuration, and Windows service/user-session options. From that evidence, specify the smallest dedicated QQBOT Host process that can own the CSD database and Host-only key provider independently of DSH/SurfCore. Then implement only the minimal Host/key-custody foundation and its focused tests. Once that foundation exists, inject versioned, purpose-separated HMAC alias operations into live reviewer snapshot creation and Recovery; then implement the allowlisted DTO and durable review-event redesign with recursive privacy and unlinkability tests.
+Review the newly added `qqbot_host/windows_service.py` and its failure/cleanup paths. Execute the committed `tests/test_windows_service.py` from a full repository checkout under the supported CPython 3.12 runtime. The local fake-SCM mirror is not a substitute for running the committed test module or exercising Windows APIs.
 
-Do not expand into a generic RPC framework. Do not connect a remote reviewer provider until canonical identifiers and stable cross-call correlators are excluded by construction and the privacy tests pass.
+After the focused tests are run, add the new Host package and tests to the CI path filters only when the runner/billing constraint is acceptable. Then perform Windows 11 integration tests for install/start/stop/restart, the dedicated `NT SERVICE\\QQBOTHost` identity, service SID ACLs and DPAPI profile behavior. Only after the service boundary is proven should the Host open/own CSD or provision identity/signing keys. Keep Reviewer Provider disconnected until recursive privacy and cross-proposal unlinkability tests pass; do not build generic RPC.
 
 
 ## Independent Host deployment prerequisite audit — 2026-11-29
