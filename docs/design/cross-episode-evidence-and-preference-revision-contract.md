@@ -1527,3 +1527,33 @@ After the Actions/Billing gate opens, add tests that:
 - verify Recovery validates the durable advisory opinion without persisting or reconstructing a model-visible canonical-ID map.
 
 No implementation or tests are claimed by this design section.
+
+
+## 3.37 Existing CSD event-integrity path — implementation reuse correction (2026-11-29)
+
+A deeper source inspection found that the shared resolver specified in §3.35 should extend existing code rather than introduce a second event decoder.
+
+### Existing partial helper
+- `CognitiveMemoryStore._validate_existing_evidence_history()` already checks evidence chronology for ordinary/grounded proposal events.
+- For existing v1/v2 observations it calls `get_event()`, but it skips existing wrong-type events and returns no structured resolution result.
+- It is used from proposal event-local validation; it is not currently called by `_validate_decision_event_history()` or `_apply_decision()`.
+
+### Existing authoritative read path
+`get_event()` already:
+1. reads the event and payload from the active CSD connection;
+2. checks payload presence/type and the content-addressed payload digest;
+3. parses an object and verifies canonical serialization;
+4. verifies event-envelope digest and required envelope fields;
+5. calls `_validate_event_local_shape()`, which dispatches observation v1 and v2 to their strict respective validators.
+
+When the connection is already in a transaction, `get_event()` reuses it rather than opening a second read transaction. Calling it with `_validate_decision_context=False` suppresses recursive decision-history validation for a wrong-type decision reference while retaining envelope and event-local validation.
+
+### Revised implementation shape
+- Extend/generalize `_validate_existing_evidence_history()` or extract a structured resolver around it. Do not duplicate payload digest, envelope digest or canonical JSON logic.
+- Verify the `db` argument is the store's active connection and the transaction is active; all lookups and `get_event()` reads must share that snapshot.
+- For every existing reference, call the authoritative read path (with decision-context recursion disabled), then classify v1 observation, v2 observation or intact wrong-type event. Enforce the historical sequence boundary before returning the classification.
+- Preserve a missing-row result without calling `get_event()`; preserve corruption/malformed failures as integrity errors.
+- In `evaluate_proposal()`, remove the redundant unconditional v1 validator after `get_event()`; use the shared resolver's v1/v2 classification.
+- Use the same resolver from decision history validation and `_apply_decision()`. This closes the actual inconsistency while preserving the already-correct observation event-local validation in Recovery.
+
+No source/test changes or execution are claimed. This section supersedes any implication in §3.35 that a new low-level event-integrity decoder is necessarily required.
