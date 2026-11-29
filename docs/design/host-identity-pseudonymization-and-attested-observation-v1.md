@@ -935,3 +935,61 @@ Implement one helper used by both _validate_decision_event_history() and _apply_
 This helper must also use the event-type-aware v1/v2 validator dispatch required by §25. A valid v2 event must not be passed to the v1-only validator.
 
 No source/test changes or tests were run. This section confirms the current source boundary; it does not claim that normal Recovery can accept a corrupt observation replay. The risk is that decision-history validation/application itself does not independently validate the referenced evidence it relies upon.
+
+
+## 28. Host-only v3 attestation and trusted CSD write — implementation-boundary audit (2026-11-29)
+
+### 28.1 Existing controls and what they prove
+The current worker stack has meaningful isolation/protocol controls:
+- fixed worker dispatch table and host-selected dispatch key;
+- bounded protocol-v4 messages, exact response schema, response request/adapter ID+version binding;
+- explicit Windows environment allowlist;
+- suspended process launch, Job Object assignment before resume, AppContainer with empty capability list, explicit pipe inheritance.
+
+These controls reduce worker capability and constrain transport. They do not authenticate the Host, make worker-provided IDs authoritative, or prove that a CSD write came from the trusted ingestion path.
+
+### 28.2 Confirmed missing production composition
+At current audited HEAD:
+- `WorkerHost` accepts an injected executor and returns a validated `ObservationResult`; it does not create a process, pseudonymize, sign or append to CSD.
+- Platform/target binding is checked by `WorkerBackedObservationAdapter` after WorkerHost returns. The future signer/ingestor must perform and own the complete binding before signing, not rely on a downstream wrapper.
+- Worker response fields include observation IDs and provenance references. Surfcore mapping computes observation IDs with unkeyed SHA-256 over platform/account/record identity.
+- `observation_evidence_to_csd_event()` derives CSD event/correlation IDs from adapter + worker observation ID and copies raw account/context/actor/external/source/artifact references into v2 payload.
+- CSD public `submit_event()` accepts legacy observation v1/v2. No v3 event family, signer, verifier/keyring, typed verified-attestation result or dedicated Host append method exists. The typed event allowlist rejects unsupported v3 rather than providing a hidden route.
+- `internal=True` is not a Host trust credential; it only supports CSD-owned internal decision events.
+- No production composition root joins the existing Worker isolation components to Host key custody and a v3 CSD append.
+
+### 28.3 Required production process boundary
+SurfCore extensions are loaded in-process by DSH. Therefore the Host signer and identity secrets must not be embedded in a SurfCore extension or any process that loads third-party extensions.
+
+The intended production shape is a dedicated QQBOT Host process/service:
+1. It owns the CSD database, IdentityKeyProvider, AttestationSigner, AttestationVerifier/keyring and trust anchor.
+2. It exposes a narrow local IPC request interface to the DSH/SurfCore bridge. The bridge receives no CSD path/handle, key bytes, signer handle or generic execution capability.
+3. It resolves adapter ID/version/platform/operation/dispatch key/capability from a Host-owned immutable allowlist. Caller-supplied manifests or operation names are requests, not authority.
+4. It creates host request identity and launches the isolated Worker itself.
+5. It binds the response to the exact host request, adapter/version, operation, platform, requested target and allowed modalities before attestation.
+6. It treats all worker evidence fields as untrusted. It discards worker-generated event IDs, observation IDs, nonce/key/signature fields and unapproved metadata; recomputes content digest; transforms every raw account/context/actor/parent/external/source/artifact reference with purpose-separated Host HMAC keys; and generates all CSD event envelope identity/time/source/correlation fields itself.
+7. It creates a fresh CSPRNG nonce, signs the canonical v3 envelope with Ed25519, then calls the only CSD v3 ingestion capability.
+8. CSD independently verifies schema, key purpose/version, canonical bytes, nonce uniqueness and signature before durable insertion or projection changes.
+
+The local IPC protocol is still an open design gate: specify peer authentication, named-pipe/socket ACL, message bounds, request replay protection, caller authorization and shutdown behavior. A same-user ACL by itself is not proof of the intended caller process.
+
+### 28.4 Exact trust semantics
+A valid Host signature establishes: “the configured trusted Host accepted and attested these normalized bytes under this key version.” It does not establish that source text is truthful, the source account is authentic, a claimed actor is the real human, or a Worker extraction is complete. Those remain evidence-quality questions handled by provenance, coverage and later cognitive evaluation.
+
+Legacy v1/v2 observations remain explicitly unattested. Never migrate/upgrade them by signing their old contents after the fact, and never treat legacy raw provenance fields as authenticated identity.
+
+### 28.5 Required regression and integration matrix
+Before v3 is considered complete, tests must prove:
+- worker cannot access key providers, signer, CSD path/handle, keyring or inherited credential handles;
+- caller-supplied adapter/operation/platform/dispatch key cannot expand Host allowlist;
+- wrong platform/target/request ID/adapter version/modality is rejected before signing;
+- worker-supplied event ID, observation ID, nonce, key ID, signature, source label and result metadata cannot influence authoritative Host fields;
+- raw refs are absent from v3 payload, event envelope, logs, diagnostics and model/reviewer projection; purpose-separated HMAC outputs cannot be confused across account/actor/context/resource domains;
+- content digest is recomputed by Host; content remains explicitly untrusted;
+- CSD public submit rejects v3 while dedicated Host append verifies signature before write;
+- direct read, duplicate acknowledgement and Recovery all use the same verifier; Recovery performs no signing or external side effect;
+- nonce uniqueness is enforced transactionally across event IDs; exact same signed envelope retry is idempotent; same nonce with changed bytes fails;
+- backup/restore with historical public keys validates all v3 events; missing keys fail closed;
+- end-to-end test uses the actual dedicated Host process, Windows AppContainer worker and CSD database, not only mocked in-process objects.
+
+No implementation or tests are claimed by this contract. Existing §20–21 nonce, verifier and key custody requirements remain in force.
