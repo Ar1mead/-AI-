@@ -4,7 +4,7 @@
 > Last updated: 2026-11-29 (UTC+08:00)  
 > Active development branch: `feature/csd-cognitive-memory-slice`  
 > Latest code/test checkpoint: `4f2c92772f31f4315e25320d193b72d86511b2c6` (Windows worker path/cleanup regression corrections and CSD persistence test-fixture corrections; verified by Run #825)  
-> Run #825 verified code/CI head: `bf1d1010e3352a8dcecefd34e474523aab78cb2f` (full matrix passed); current live branch / PR #1 head after documentation-only commits: `4074fa6782b2feef5951bbb76c3d9c43926ec50a`  
+> Run #825 verified code/CI head: `bf1d1010e3352a8dcecefd34e474523aab78cb2f` (full matrix passed); documentation-only commits followed. Re-fetch the live branch ref before next work.  
 > Live branch / PR #1 head: always fetch the current GitHub ref; this ledger records code checkpoints, not a substitute for live ref verification.  
 > Default branch: `main`  
 > PR #1 policy: Draft / Open / Unmerged — never merge.

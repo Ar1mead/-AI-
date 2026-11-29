@@ -5,7 +5,7 @@
 **活动分支：** `feature/csd-cognitive-memory-slice`  
 **最近代码/测试提交：** `4f2c92772f31f4315e25320d193b72d86511b2c6`（Worker 路径/句柄测试与 CSD 持久化测试夹具修正；Run #825 验证通过）  
 **Run #825 验证的代码/CI head：** `bf1d1010e3352a8dcecefd34e474523aab78cb2f`（完整矩阵通过）  
-**当前实时分支 / PR #1 head：** `4074fa6782b2feef5951bbb76c3d9c43926ec50a`（其后只有文档同步提交，未改源代码、测试或 workflow）  
+**分支同步说明：** Run #825 之后只有文档同步提交，未改源代码、测试或 workflow；下个窗口必须重新读取 GitHub 实时 HEAD。  
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
