@@ -2937,3 +2937,35 @@ This section supersedes earlier next-step wording in this file where it conflict
 - Billing / included Actions quota is still not independently verified through the GitHub repository interface. Maintain the existing gate: no manual dispatch/rerun and no source/test changes that could trigger Actions until the owner confirms quota/billing status.
 - Windows SQLite SQLITE_READONLY remains unresolved; do not change WAL, synchronous, locking or retry semantics without exact diagnostics.
 - Keep PR #1 Open / Draft / Unmerged, base main; do not merge, close, mark Ready, change base, rebase, force-push, rewrite history or sync fork.
+
+
+## Live continuation audit — 2026-11-29 (current HEAD 22a50f1)
+
+### Live repository and PR state
+- Branch: `feature/csd-cognitive-memory-slice`; live HEAD before this documentation update: `22a50f1f8675ddee3f1a52727073fef6ec62821e`.
+- PR #1 head matches the branch; PR remains Open / Draft / Unmerged, base `main`. GitHub reports `mergeable=false`.
+- Current compare against `main`: diverged, 1,746 commits ahead and 10 commits behind. Do not attempt a rebase, merge-base repair, base change, force-push or history rewrite; preserve the user's explicit restrictions. Branch ancestry/conflict resolution is a separate task requiring explicit authorization.
+- Repository visibility is Public.
+
+### Actions correction and quota boundary
+- Latest repository Actions run is #825 (ID `46250850820`), completed successfully on both Ubuntu and Windows.
+- Run #825's workflow-run head SHA is `bf1d1010e3352a8dcecefd34e474523aab78cb2f`; the latest code/test checkpoint recorded in this ledger is `4f2c92772f31f4315e25320d193b72d86511b2c6`. The intervening trigger/documentation commits do not make the run evidence applicable to later source changes.
+- Both matrix jobs were allocated and completed successfully. Full discovery reported 655 tests on each OS; Ubuntu skipped 21 and Windows skipped 6. This supersedes earlier statements that the latest runner jobs were failing before allocation.
+- Latest run listing shows #825 as newest; older #816–#824 failures are historical and must not be presented as the current latest result.
+- Account-level Actions Billing usage remains unreadable through the connected repository interface. Run #825 proves runner capacity at that time, not remaining included quota or a billing reset. No payment method, billing setting, dispatch or rerun was changed. Keep the planned approximately 2026-12-02 owner-side Billing check before any source/test push.
+
+### Current-HEAD source reinspection
+- Re-fetched `core/csd/cognitive.py`, `core/csd/cross_episode_review.py`, `adapters/csd_mapping.py`, and `adapters/worker_host.py` at live HEAD.
+- **Ordinary proposal v2 dispatch remains defective:** `evaluate_proposal()` permits both observation event types, then unconditionally calls the v1-only `_validate_observation()`. This is still present at current HEAD.
+- **Decision evidence boundaries remain metadata-only:** `_validate_decision_event_history()` and `_apply_decision()` inspect existing referenced evidence sequence/type but do not independently integrity-read each referenced observation and dispatch its v1/v2 schema validator. Sequential Recovery still validates observations during their own replay; do not describe this as Recovery skipping observation validation.
+- **Reviewer input still leaks persistent identifiers:** `_build_review_snapshot()` includes proposal ID/event ID/sequence/state version; `_source_evidence()` includes claim ID, evidence event ID, source event ID/sequence, observation/adapter IDs, external/source/artifact references and content digest. The existing review payload also persists proposal linkage fields. The current account_ref exclusion test is insufficient.
+- **Observation ingress remains unattested:** `adapters/csd_mapping.py` copies platform/account/context/actor/external/source references directly into public Observation v2 event payloads. `adapters/worker_host.py` remains an injected-executor host abstraction; no identity-key provider, canonical subject resolver, verifier-backed Host attestation or Host-only CSD append is wired. SurfCore's local journal HMAC does not supply this missing CSD trust boundary.
+- No source/test files were changed and no tests were run during this audit.
+
+### Design ordering clarification
+- The shared observation-evidence helper in the next task closes defects in the existing ordinary memory-proposal/decision path. This is not implementation of the future Stage 4 cross-episode preference-revision adjudicator. Keep the Stage 1A → 1B → 1C → 2 → 3 → 4 order for identity-bound preference revision and Life Engine integration.
+- The next work unit is design-only: formalize one transaction-aware v1/v2 evidence resolver and the reviewer-only allowlisted DTO/snapshot-scoped alias contract. Do not touch source/test paths until the owner confirms Actions quota availability.
+
+### Unchanged blockers
+- Windows SQLite `SQLITE_READONLY` remains unresolved; require exact traceback, SQLite error code/name, and DB/sidecar paths before changing SQLite behavior.
+- PR #1 remains Open / Draft / Unmerged, base `main`; no merge, close, Ready conversion, base change, rebase, force-push, history rewrite or sync fork.
