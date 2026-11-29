@@ -1864,3 +1864,11 @@ No runtime/test/workflow changes; no tests run. The 2026-12-02 Billing/hosted-ru
 - Current worker warnings are copied into `ObservationResult.warnings` unchanged; result metadata is returned unchanged by `WorkerHostResult`; coverage notes are free-form. The v3 host path must not pass these worker-controlled strings through to logs, telemetry, diagnostics, durable metadata or model/reviewer context. Use host-authored allowlisted codes and explicit metadata projection.
 - Caller-supplied request_id is transport correlation only. It is not a host nonce or attestation.
 - No source/test files changed and no tests ran. Continue documentation/static work only until the planned Billing/Runner check around 2026-12-02.
+
+
+## Next-window audit addition — cross-episode transitive identifiers (2026-11-29)
+
+- New static finding: the current v2 review snapshot passes source `event_id`, evidence-span `evidence_event_id`, nested claim evidence IDs, proposal/claim IDs and deterministic claim digests. SurfCore observation IDs are plain SHA-256 over platform/account/record ID, and CSD event IDs embed adapter ID plus observation ID. These are stable/linkable surrogates even if top-level identity fields are omitted.
+- Do not reuse the current v2 `_source_evidence` shape for v3. Design §17 now requires a separate v3 reviewer projection: snapshot-local source aliases, nested claim reconstruction from explicit allowlists, no durable CSD/event/proposal/claim identifiers or source URI locators, and complete serialized-provider-input sentinel tests.
+- Preserve v2 review-input contract/digests unchanged. Content remains untrusted and may itself contain personal data; structured-field pseudonymization is not content sanitization.
+- No runtime/test change or execution occurred. Continue static design/test preparation until the Billing/Runner gate.
