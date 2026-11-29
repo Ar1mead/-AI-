@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 
 from concurrent.futures import ThreadPoolExecutor
 import inspect
@@ -162,7 +163,7 @@ class CSDStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(sqlite3.OperationalError, "synthetic commit failure"):
             with CSDStore._Transaction(connection):
                 pass
-        self.assertEqual(connection.statements, ["COMMIT", "ROLLBACK"])
+        self.assertEqual(connection.statements, ["BEGIN IMMEDIATE", "COMMIT", "ROLLBACK"])
         self.assertFalse(connection.in_transaction)
 
     def test_transaction_preserves_body_error_when_rollback_fails(self):
@@ -529,32 +530,29 @@ store.submit_event(Event(
 
     def test_preopened_connections_serialize_concurrent_writers(self):
         self.store.close()
-        writers = []
-        try:
-            for _ in range(8):
-                writers.append(CSDStore(self.db_path, busy_timeout_ms=10000))
+        ready = threading.Barrier(8)
 
-            def submit(item):
-                index, writer = item
+        def open_then_submit(index):
+            # Each connection is opened on the same worker thread that uses it.
+            # The barrier ensures all eight connections are open before any write begins.
+            with CSDStore(self.db_path, busy_timeout_ms=10000) as writer:
+                ready.wait(timeout=10)
                 return writer.submit_event(self.event(
                     event_id=f"preopened-{index}",
                     payload={"index": index},
                 ))
 
-            with ThreadPoolExecutor(max_workers=8) as executor:
-                results = list(executor.map(submit, enumerate(writers)))
-        finally:
-            for writer in writers:
-                writer.close()
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            results = list(executor.map(open_then_submit, range(8)))
 
         self.assertEqual(
             sum(result["status"] == "accepted" for result in results),
-            len(writers),
+            8,
         )
         with CSDStore(self.db_path) as reopened:
             self.assertEqual(
                 reopened.get_state_snapshot()["state"]["accepted_event_count"],
-                len(writers),
+                8,
             )
 
     def test_multiple_connections_serialize_concurrent_writers(self):
