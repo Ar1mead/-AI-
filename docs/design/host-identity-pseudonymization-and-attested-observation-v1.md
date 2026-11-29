@@ -1188,8 +1188,8 @@ This is a source/documentation-based selection, not a Windows runtime verificati
 
 Static review of the initial shell found that a body could call `mark_running()` and then return without receiving a STOP/SHUTDOWN request. The wrapper previously reported a normal SERVICE_STOPPED state, masking an unexpected Host exit.
 
-The wrapper now requires a recorded stop request before treating a post-RUNNING body return as normal. Otherwise it publishes a service-specific failure status. The same follow-up validates finite wait timeouts and safely clamps oversized finite values before Win32 conversion.
+The wrapper now requires a recorded stop request before treating a post-RUNNING body return as normal. Otherwise it publishes a service-specific failure status. The same follow-up validates finite wait timeouts and safely clamps oversized finite values before Win32 conversion. A subsequent review caught that very large Python integers must be clamped without first converting them to float; the code now limits finiteness checks to float inputs and clamps large integers safely.
 
-Code commit: `4ec65483e44d846d536c31b2718b18b37f3104ef`. Regression-test commit: `01bd1d80e872959cc1f9bf6adc74b083e8a7a1a1`.
+Initial code commit: `4ec65483e44d846d536c31b2718b18b37f3104ef`. Unexpected-exit regression commit: `01bd1d80e872959cc1f9bf6adc74b083e8a7a1a1`. Timeout-bound code commit: `4e00dcf985fe1cd12ca2ffc4b3d92662d30c2df6`. Timeout regression commit: `cead268b23175d56d5531b850239fbd1e185d5ef`.
 
 The committed regression has not been executed in a complete CPython 3.12 checkout. No CI or native Windows SCM validation is claimed. The shell still has no periodic stop-progress/checkpoint callback; the future Host composition must expose real shutdown progress and bounded resource cleanup before relying on the 20-second wait hint. Do not simulate progress with a timer or background heartbeat.
