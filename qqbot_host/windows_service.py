@@ -78,7 +78,7 @@ class _NativeStopSignal:
         else:
             if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout < 0:
                 raise ValueError("timeout must be a non-negative number or None")
-            if not math.isfinite(timeout):
+            if isinstance(timeout, float) and not math.isfinite(timeout):
                 raise ValueError("timeout must be finite")
             timeout_ms = (
                 INFINITE - 1
