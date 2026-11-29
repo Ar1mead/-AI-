@@ -15,5 +15,5 @@ include-package-data = false
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["adapters*", "core*"]
+include = ["adapters*", "core*", "qqbot_host*"]
 exclude = ["tests*"]
