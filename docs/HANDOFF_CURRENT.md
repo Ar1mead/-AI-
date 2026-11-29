@@ -2410,21 +2410,21 @@ Continue repository `Ar1mead/QQBOT` on branch `feature/csd-cognitive-memory-slic
 - Run #828 passed the Ubuntu/Windows matrix with 663 discovered tests on each OS. Do not rerun merely for reassurance.
 - PR #1 remains a draft and must stay that way.
 
-### Next task — Host process and identity-key foundation
-The next unresolved high-risk item is Reviewer DTO privacy. Do not implement a superficial redaction or hash substitution. Current reviewer provider input exposes canonical proposal/event/claim/source identifiers, stable digests, sequence/timestamp/provenance metadata. The current durable review event also stores canonical proposal linkage and stable digests. The existing privacy test only checks for the literal `account_ref` string and is inadequate.
+### Current implementation gate — Host service lifecycle
 
-The approved privacy design requires:
-- a dedicated QQBOT Host process/service independent of DSH/SurfCore extension processes;
-- Host-only CSD DB ownership and Host-only `IdentityKeyProvider` / key custody;
-- purpose-separated, versioned HMAC aliasing with explicit key ID/version and historical-key retention;
-- the same trusted alias reconstruction capability for live reviewer snapshots and Recovery;
-- per-snapshot aliases unlinkable across distinct proposals, including when both proposals cite the same source event;
-- a strict allowlisted provider DTO;
-- durable review-event redesign so provider-facing inputs/outputs, persisted events, logs and diagnostics do not leak canonical IDs, stable cross-call digests or alias maps.
+The earlier Host prerequisite audit is complete and the initial package/SCM shell has been added. The Host is still not production-runnable: there is no composition root, installer, key provider, CSD ownership wiring, Worker executor factory or Named Pipe server.
 
-Before implementation, perform a bounded audit of actual executable entrypoints, packaging/install layout, runtime process ownership, process launch/configuration, and Windows service/user-session options. The repository tree at the last verified source HEAD contains the Host identity design document but no IdentityKeyProvider/key-store/attestor source implementation. Use actual code evidence; do not assume a Host executable already exists.
+The privacy boundary requirements remain unchanged:
+- Host-only CSD DB ownership and Host-only IdentityKeyProvider/key custody;
+- purpose-separated, versioned HMAC aliases with historical-key retention;
+- live review and Recovery use the same trusted alias reconstruction;
+- per-snapshot aliases unlinkable across distinct proposals;
+- strict allowlisted Reviewer DTO and privacy-safe durable review events;
+- recursive leak and unlinkability tests across provider inputs/outputs, events, logs and diagnostics.
 
-Then define and implement the smallest Host/key-custody foundation with focused tests. Do not build a generic RPC framework. Do not put keys in SurfCore or DSH plugin memory. Do not use plain SHA-256 or positional labels as pseudonyms. Do not connect a remote reviewer provider until the full privacy boundary is implemented and tested.
+The direct next task is to review `qqbot_host/windows_service.py` failure/cleanup paths and execute the committed `tests/test_windows_service.py` from a full checkout under CPython 3.12. Then add CI coverage when runner/billing constraints allow and validate real Windows 11 service install/start/stop/restart, dedicated service identity, service-SID ACLs and DPAPI profile behavior. Only after that may the Host open CSD or provision production keys.
+
+Do not implement superficial redaction, SHA-256 aliases, generic RPC, or connect the remote Reviewer Provider before the full privacy boundary is implemented and tested.
 
 ### Separate unresolved issue
 Windows local SQLite `SQLITE_READONLY` remains unresolved. Do not modify WAL, `synchronous=FULL`, lock or retry behavior until the exact local traceback, SQLite error code/name, and DB/sidecar paths are available.
