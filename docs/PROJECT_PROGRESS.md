@@ -4,7 +4,7 @@
 > Last updated: 2026-11-29 (UTC+08:00)  
 > Active development branch: `feature/csd-cognitive-memory-slice`  
 > Latest code/test checkpoint: `4f2c92772f31f4315e25320d193b72d86511b2c6` (Windows worker path/cleanup regression corrections and CSD persistence test-fixture corrections; verified by Run #825)  
-> Run #825 verified code/CI head: `bf1d1010e3352a8dcecefd34e474523aab78cb2f` (full matrix passed); current live branch / PR #1 head after documentation-only commits: `421c34e6e3b8864539ab725c148d8b611ba7a6b8`  
+> Run #825 verified code/CI head: `bf1d1010e3352a8dcecefd34e474523aab78cb2f` (full matrix passed); current live branch / PR #1 head after documentation-only commits: `ff5ca43765225bc553920f883e9d36b1e24a1ef0`  
 > Live branch / PR #1 head: always fetch the current GitHub ref; this ledger records code checkpoints, not a substitute for live ref verification.  
 > Default branch: `main`  
 > PR #1 policy: Draft / Open / Unmerged — never merge.
@@ -2657,7 +2657,7 @@ The dirty state is therefore explained by five add/add paths with different blob
 
 ### Live GitHub state
 - Active branch: `feature/csd-cognitive-memory-slice`.
-- Run #825 verified the implementation/CI head `bf1d1010e3352a8dcecefd34e474523aab78cb2f`. The final live branch / PR #1 head after documentation-only commits is `421c34e6e3b8864539ab725c148d8b611ba7a6b8`; no source, test, or workflow files changed after the tested SHA.
+- Run #825 verified the implementation/CI head `bf1d1010e3352a8dcecefd34e474523aab78cb2f`. The final live branch / PR #1 head after documentation-only commits is `ff5ca43765225bc553920f883e9d36b1e24a1ef0`; no source, test, or workflow files changed after the tested SHA.
 - PR #1: Open / Draft / Unmerged; base=`main`; head=`feature/csd-cognitive-memory-slice`. Mergeable is false/dirty. The PR was not merged, closed, converted to Ready, retargeted, rebased, force-pushed, or history-rewritten.
 - Repository is Public. Billing usage details could not be read through the connected GitHub interface; do not infer remaining included minutes or charges from the Actions run alone. Hosted Ubuntu and Windows runners were demonstrably allocated and completed Run #825 on 2026-11-29.
 
