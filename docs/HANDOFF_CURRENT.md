@@ -1584,3 +1584,24 @@ The dirty state is therefore explained by five add/add paths with different blob
 ### 本轮文档提交
 - Project Progress 文档提交：`dd746491fa877802bba560b900a44db1418e642e`。
 - 本交接文档已在该提交之后读取；本次更新将单独提交。最终 HEAD 以完成后再次读取的 GitHub branch ref / PR head 为准。
+
+## Live continuation checkpoint — 2026-11-29
+
+### 实时仓库状态
+- PR #1 live head：`f8ea5464d4e80d08eb8cce59638c3cf998144197`；与本窗口提供的 2026-11-28 交接 SHA 一致。
+- PR #1：Open / Draft / Unmerged，base=`main`，head=`feature/csd-cognitive-memory-slice`，mergeable=false/dirty，1,662 commits、168 changed files。不得 merge、关闭、转 Ready、改 base、rebase、force-push 或重写历史。
+- GitHub connected reader 的 workflow-run 方法仅返回指定 commit 的 PR-triggered runs；对当前 push head 返回空集合，combined status 也无条目。因此本轮不能据此刷新完整 Actions 最新运行列表，更不能推断没有 push runs。最新有完整具体记录的仍是 Run #822（ID `46004503780`）。
+- Billing 与 hosted-runner capacity 仍无法验证。继续遵守约定：约 2026-12-02 再检查；确认容量前不 push 命中 workflow 的代码/测试，不 dispatch、不 rerun。
+
+### 本轮静态核对
+- 两份项目文档已重新读取。
+- 当前 cleanup 测试中两个目标用例仍只 mock `ctypes.WinError`，缺少 Linux 不存在的 `ctypes.get_last_error` mock；同文件 Pipe/ACL 测试已有可复用的 `create=True` 模式。
+- `windows_launch_plan.py` 中 `_checked_staged_file()` 返回 realpath，但结果仍与 lexical abspath 预期比较；metadata 字段仍与 lexical abspath 比较。下一步应按此前方案拆分 resolved-target 与 lexical-metadata 两套变量，不得放宽 lstat、逐段 link/reparse、regular-file、root containment 或 digest 验证。
+- `tests/test_worker_windows_launch_plan.py` 尚无模块局部 path-proxy 归一化回归测试。不要 patch 全局共享的 `os.path`。
+- workflow 的 push path filter 命中 `adapters/**` 及两个目标测试文件，修改并推送会触发 Ubuntu/Windows matrix。
+- SQLite readonly 报告与 Run #822 分开调查；没有完整 traceback / SQLite error code/name / DB 与 sidecar 路径属性前，不改 WAL、`synchronous=FULL`，不加 retry/锁、不删 sidecar。
+
+### 本轮边界与下一步
+- 仅静态读取；没有改源代码或测试，没有运行本地测试，没有 dispatch/rerun，没有更改 PR 状态或历史。
+- 下一步仍先在 2026-12-02 左右核对 Billing 与 runner capacity。容量确认后，只修改三个目标文件，先跑两个专项 unittest，再跑完整 Ubuntu/Windows matrix；只有真实执行步骤和结果可见才记录通过。
+- 本轮 Project Progress 更新提交：`360aa059dececfc8e83ce63c5b582b70519befc8`。本交接文档本次单独提交；最终分支 HEAD 以写入后实时 PR head 为准。
