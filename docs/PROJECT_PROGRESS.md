@@ -2874,3 +2874,17 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Direct read, duplicate acknowledgement and Recovery revalidate observation schema. However `_validate_decision_event_history()` and `_apply_decision()` check referenced evidence existence/order/type without independently loading and semantically validating each referenced observation payload at that decision boundary. Add a shared evidence-integrity helper in a future code change; preserve missing-evidence behavior for needs_more_evidence/rejected.
 - Added design §23.6–§23.7 documenting this distinction and the future Host-only v3 verifier-backed ingress requirement.
 - No source/test changes and no tests executed. Actions/Billing gate remains unchanged; no workflow dispatch/rerun.
+
+
+## DSH / SurfCore external-source audit — 2026-11-29
+
+- Corrected the previous blocker: the public source baselines were already known and are now inspected directly; no further source export from the owner is required for repository-level conclusions.
+- Pinned SurfCore v0.8.8 at 0deb8261afe4c31b3127759ee4de36a1439cf422 and DSH dsh-v0.2.2-rc.3 at 38a6a5c965aa99ab525161efb7cc5cf1fe62fced.
+- SurfCore's DSH bundle entry is plugins/surfcore/lib/index.js; its apply(ctx) creates the extension/platform composition inside the DSH plugin runtime.
+- SurfCore ExtensionHost.activate() dynamically imports enabled extension code and calls activateFn(api) in-process. It does not create a child process or OS sandbox. The API exposes DSH state/config and the Bilibili credential path; enabled extensions must be treated as trusted host code. Examples default disabled.
+- SurfCore does spawn a child process for the QQ bridge (src/bridge.js), but it clones the entire parent process.env and does not apply the QQBOT Worker environment/handle/AppContainer controls. This is not a dedicated observation Worker and is not a production WorkerExecutor.
+- SurfCore Bilibili scheduler applies config().agent?.sandbox || 'danger-full-access' via DSH permissionPresets to its Bilibili session. The default is unrestricted file effects unless the local config overrides it. The owner's effective local override is unknown and was not changed.
+- DSH dsh-v0.2.2-rc.3 defines sandbox as file-effect confinement; danger-full-access bypasses it. Its Windows ACL backend is WRITE_RESTRICTED restricted-token/Low-integrity ACL confinement, not QQBOT's AppContainer Worker. The DSH contract excludes network/process visibility from this sandbox vocabulary and records partial Windows enforcement limits.
+- Updated conclusion: the missing QQBOT production Worker composition is not hidden inside SurfCore v0.8.8. SurfCore's bridge child process, in-process extensions, and DSH per-command sandbox are three different mechanisms. None wires QQBOT WorkerHost → Windows AppContainer executor → Host validation → CSD attested append.
+- Architecture details and source references are in design §24. No source/test changes and no tests executed. No local config was read or modified.
+- Next: inspect QQBOT's remaining internal correctness gaps statically (v2 proposal validator dispatch; shared decision-evidence payload validation; reviewer snapshot-local alias/allowlist), while the Billing/Actions gate remains closed. Do not make source/test changes or trigger Actions until Billing is rechecked.
