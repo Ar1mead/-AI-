@@ -2336,3 +2336,28 @@ Documentation-only static audit. No source/test changes, no test execution, no w
 
 ## Immediate next static/code gate
 Before any code edit, use the §3.37/§3.39 regression matrix as the implementation checklist. Keep connection ownership explicit: the evidence resolver's DB reads and get_event integrity reads must share the same active self._db transaction. Do not claim Recovery skips event-local observation validation. The valid-v2 evaluator false-rejection and the corrupt wrong-type decision-boundary gap are separate regression cases.
+
+
+## Live continuation correction — Actions quota does not block standard public runners (2026-11-29)
+
+This supersedes the earlier next-window instruction to wait for the 2026-12-02 included-compute reset before source/test work.
+
+- Live GitHub repository visibility is **Public**. .github/workflows/csd-cognitive-slice.yml uses only standard ubuntu-latest and windows-latest runners, not larger runners.
+- GitHub's current billing documentation says standard GitHub-hosted runners in public repositories are free and do not draw down included compute usage. The prior exhausted $12/$12 included-compute amount applies to eligible private/internal repository runner usage, not this current public-repository workflow. This conclusion changes if repository visibility or runner class changes.
+- Run #825 (46250850820) actually allocated Windows runner 1000001484 and Ubuntu runner 1000001485. Both jobs completed all 52 workflow steps successfully, including complete test discovery: 655 tests discovered on each OS (Ubuntu skipped 21; Windows skipped 6).
+- Run #825 tested bf1d1010e3352a8dcecefd34e474523aab78cb2f. Comparing it with live HEAD 139296860ac754b17d22dd927e235d444f3b5b78 shows 92 commits affecting only four Markdown documentation files. There are no source/test changes after the tested code commit, so current source/test contents match the code tree verified by #825.
+- No billing/payment/repository visibility/runner setting was changed. No workflow was manually dispatched or rerun in this continuation. Future source/test changes under the workflow path filters will automatically start the normal push workflow; standard public-repository runner usage is free under the cited GitHub rule.
+- Keep reassessing if the repository becomes private, the workflow selects a larger runner, or new paid storage/services are introduced. The 12/02 owner Billing check is no longer a prerequisite for this exact workflow configuration.
+
+### Next implementation step
+
+Proceed with the shared evidence resolver in core/csd/cognitive.py and focused tests in tests/test_csd_cognitive.py:
+1. Enforce db is self._db and db.in_transaction (or explicitly pass the connection through the integrity reader) so chronology and get_event() share one snapshot.
+2. For every existing reference, call the authoritative integrity read with decision-context recursion disabled before classifying observation v1, observation v2, or intact wrong-type.
+3. Preserve missing-reference outcomes and clean wrong-type rejection; corruption must fail closed.
+4. Remove the redundant v1-only _validate_observation() call in ordinary evaluate_proposal() after the shared v1/v2 dispatch.
+5. Use the resolver at proposal, decision-history, and _apply_decision() boundaries. Add the documented regression matrix; do not mark tests passed until Actions actually executes them.
+
+Then tackle the reviewer DTO privacy gap and recursive alias-isolation tests. Windows SQLITE_READONLY remains separate and unresolved; do not change WAL, synchronous=FULL, or retry behavior without the exact local diagnostic evidence.
+
+PR #1 must remain Open / Draft / Unmerged, base main. Do not merge, close, mark Ready, retarget, rebase, force-push or rewrite history.
