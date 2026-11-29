@@ -1821,3 +1821,31 @@ No runtime/test/workflow changes; no tests run. The 2026-12-02 Billing/hosted-ru
 5. At the capacity gate, inspect Billing and a real workflow job's runner allocation/steps. Only after capacity is confirmed should implementation begin in small commits, with focused tests first and then the full Ubuntu/Windows matrix.
 6. Keep PR #1 Open / Draft / Unmerged with base `main`. Every GitHub file write/delete must explicitly set `branch: "feature/csd-cognitive-memory-slice"`.
 
+
+
+## Latest continuation checkpoint — 2026-11-29
+
+### Live repository state
+- PR #1 head at start of this continuation: `da5ccae98ec0283ea989536d13b8f82cb844ea36`; Open / Draft / Unmerged; base `main`; head `feature/csd-cognitive-memory-slice`.
+- This continuation made documentation-only changes to `docs/PROJECT_PROGRESS.md` and this handoff. Re-fetch the live branch ref and PR before further work; do not rely on the pre-documentation SHA.
+- All GitHub file writes in this continuation explicitly targeted `feature/csd-cognitive-memory-slice`. No main-branch write was made.
+
+### Run #825: actual hosted execution verified
+- Run ID: `46250850820`; event: push; verified code/test checkpoint: `bf1d1010e3352a8dcecefd34e474523aab78cb2f`.
+- Both Ubuntu and Windows hosted jobs allocated runners and completed checkout, compile and all configured test steps.
+- Ubuntu: 655 tests, 21 skipped, OK. Windows: 655 tests, 6 skipped, OK.
+- This is historical evidence for the specified code checkpoint only. It does not validate the later docs-only HEAD and does not establish current remaining Actions quota.
+- Keep the planned Billing/Hosted Runner capacity re-check around 2026-12-02. Until then do not push runtime/test changes or manually dispatch/rerun workflows.
+
+### Precise next implementation/test preparation
+1. **Ordinary v2 proposal regression:** `tests/test_csd_observation_v2.py` currently proves v2 observation use through `test_grounded_pipeline_can_use_v2_text_observation`, which creates a grounded proposal. It does not test ordinary `PROPOSAL_EVENT` -> `evaluate_proposal()`. Add a separate fixture using a valid v2 observation plus a strict ordinary proposal payload, then assert decision and accepted-memory evidence lineage. Do not relax `_validate_observation` (v1).
+2. **Fix dispatch only after the regression is ready:** ordinary `evaluate_proposal()` currently checks v1/v2 family membership and then unconditionally calls the v1-only `_validate_observation`. The repair should dispatch to the v1 or v2 validator, preferably through the shared version-aware dispatcher required for v3.
+3. **Decision history revalidation:** `_validate_decision_event_history()` SQL-selects evidence sequence/type; `_validate_decision_event()` SQL-selects event type. Neither loads/validates the referenced observation payload in that history check. Add tampering regressions for both direct decision read/history validation and accepted-decision trust. A strong fixture starts with an accepted decision, alters a referenced v2 payload via test-only direct SQL while recomputing ordinary payload/event digests, then expects decision read to fail closed. Preserve the distinction between missing evidence and present-but-invalid evidence.
+4. **Cross-episode v3 snapshot:** current `_source_evidence()` builds a provenance map including `external_ref`, `source_ref`, and `source_artifact_ref` for v2. Do not reuse this projection for v3. Build a separate explicit allowlist of host-approved non-identifying metadata; test the complete serialized provider input for absence of account/context/actor/parent and source-locator pseudonyms.
+5. **Typed v3 contract:** do not invent opaque-reference byte limits, nonce storage schema, envelope lengths, or key-ID length limits. Resolve them only after tracing existing adapter/worker bounds and the host deployment/config contract; record each field's source, unit (UTF-8 bytes vs characters), validation owner and compatibility impact.
+6. **Execution gate:** around 2026-12-02, inspect current Actions included usage and confirm real Hosted Runner allocation with a real workflow job. Run no tests or workflow reruns before the gate. Once capacity is confirmed, first add/run the focused ordinary-v2 regression, fix the dispatch, then add decision-history evidence revalidation tests and run focused suites before the full Ubuntu/Windows matrix. Implement v3 only in separately reviewable stages.
+
+### Still unresolved / unchanged
+- Stage 1A v3 host attestation remains design-only; no runtime implementation or tests exist.
+- Windows SQLite `SQLITE_READONLY` remains independent and unresolved. Require exact traceback, SQLite error code/name, database and sidecar paths plus permission/readonly metadata before touching WAL, `synchronous=FULL`, locks, retries or sidecar handling.
+- Do not mark static review as runtime verification. Do not merge, close, mark PR ready, change base, rebase, force-push or rewrite history.
