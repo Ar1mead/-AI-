@@ -198,15 +198,24 @@ def run_windows_service(
         if status_handle is None:
             raise WindowsServiceError("service status handle is not registered")
         with lock:
-            status.dwServiceType = SERVICE_WIN32_OWN_PROCESS
-            status.dwCurrentState = new_state
-            status.dwControlsAccepted = controls
-            status.dwWin32ExitCode = win32_exit
-            status.dwServiceSpecificExitCode = service_exit
-            status.dwCheckPoint = checkpoint
-            status.dwWaitHint = wait_hint
-            if not api.set_service_status(status_handle, status):
+            candidate = _SERVICE_STATUS()
+            candidate.dwServiceType = SERVICE_WIN32_OWN_PROCESS
+            candidate.dwCurrentState = new_state
+            candidate.dwControlsAccepted = controls
+            candidate.dwWin32ExitCode = win32_exit
+            candidate.dwServiceSpecificExitCode = service_exit
+            candidate.dwCheckPoint = checkpoint
+            candidate.dwWaitHint = wait_hint
+            if not api.set_service_status(status_handle, candidate):
                 raise api.last_error("SetServiceStatus failed")
+            # Publish our in-memory state only after SCM accepted the update.
+            status.dwServiceType = candidate.dwServiceType
+            status.dwCurrentState = candidate.dwCurrentState
+            status.dwControlsAccepted = candidate.dwControlsAccepted
+            status.dwWin32ExitCode = candidate.dwWin32ExitCode
+            status.dwServiceSpecificExitCode = candidate.dwServiceSpecificExitCode
+            status.dwCheckPoint = candidate.dwCheckPoint
+            status.dwWaitHint = candidate.dwWaitHint
             state = new_state
 
     def mark_running() -> None:
@@ -286,13 +295,17 @@ def run_windows_service(
     try:
         if not api.start_dispatcher(table):
             raise api.last_error("StartServiceCtrlDispatcherW failed")
-    finally:
-        # Idempotent for the native signal; also covers SCM never calling main.
+    except BaseException as primary_error:
+        # Preserve the dispatcher failure if cleanup also fails; chain the
+        # cleanup error as its cause instead of masking the original failure.
         try:
             signal.close()
-        except BaseException:
-            if not callback_errors:
-                raise
+        except BaseException as cleanup_error:
+            raise primary_error from cleanup_error
+        raise
+    else:
+        # Idempotent for the native signal; also covers SCM never calling main.
+        signal.close()
 
     if callback_errors:
         raise WindowsServiceError("Windows service lifecycle failed") from callback_errors[0]
