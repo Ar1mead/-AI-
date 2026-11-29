@@ -2723,3 +2723,11 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Added transaction-level nonce uniqueness rules: exact same signed envelope retry may be idempotent; a different event may not reuse the nonce. Enforce under the write transaction or a unique durable ledger and re-check from authoritative event history during Recovery.
 - Added additive schema migration constraints: preserve schema v6 and all legacy v1/v2 history unchanged; no relabeling or re-signing legacy records; no external/model/signer execution during Recovery.
 - This is static design/documentation only. No source, tests or workflow changed; no tests ran. Billing/runner gate remains in force; Windows SQLite SQLITE_READONLY is still a separate unresolved local report.
+
+
+## Observation evidence consumer audit — 2026-11-29
+
+- Scanned every `OBSERVATION_EVENT` / `OBSERVATION_EVENT_V2` occurrence in `core/csd/cognitive.py` and traced the ordinary proposal decision path.
+- Found a concrete pre-existing validator-dispatch inconsistency: the ordinary proposal evaluator permits v1/v2 observation event types but unconditionally invokes the v1 exact-shape validator. A provenance-complete v2 payload is rejected by that v1 validator. This is a latent code defect requiring a focused regression test; it has not been fixed or executed.
+- Added design section 14: use one strict version-aware observation evidence dispatcher (v1 legacy, v2 legacy, v3 attested) at every evidence consumer; do not rely on event-type allowlists alone. Added explicit v2 ordinary-proposal and v3 ordinary/grounded evidence tests to the Stage 1A exit criteria.
+- This was static code review and documentation only. No runtime/test/workflow changes; no tests run; no new pass claims. CI/billing gate remains in force.
