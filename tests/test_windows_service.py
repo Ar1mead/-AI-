@@ -164,6 +164,18 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
         self.assertNotEqual(api.statuses[-1][2], 0)
         self.assertTrue(api.signal.closed)
 
+    def test_service_failure_is_not_masked_by_signal_close_failure(self):
+        api = FakeApi()
+        api.signal.close_error = OSError("CloseHandle failed")
+        def body(signal, mark_running):
+            mark_running()
+            raise RuntimeError("service body failed")
+        with self.assertRaises(WindowsServiceError) as caught:
+            run_windows_service("QQBOTHost", body, api=api)
+        self.assertIn("simulated", str(caught.exception.__cause__) if caught.exception.__cause__ else "")
+        self.assertEqual(api.statuses[-1][0], SERVICE_STOPPED)
+        self.assertNotEqual(api.statuses[-1][2], 0)
+
     def test_service_body_exception_reports_service_specific_failure(self):
         api = FakeApi()
         def body(signal, mark_running):
