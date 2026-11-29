@@ -2040,3 +2040,54 @@ A second static pass traced the observation and decision evidence validation pat
 - Full details are in design §23.6–§23.7. No source/test changes and no tests run.
 
 Next exact task remains obtaining the actual installed DSH/SurfCore source/remote or a local runtime trace. The QQBOT repository does not contain the external production composition root, so do not guess how to wire the Windows executor. Also preserve the unresolved v2 proposal dispatch, replay/evidence semantic validation, reviewer snapshot alias/allowlist, and SQLite READONLY items.
+
+
+# 2026-11-29 — Pinned DSH / SurfCore source audit and next-window handoff
+
+## Source versions and live repository baseline
+
+- Inspected the exact previously agreed public source versions:
+  - SurfCore v0.8.8, commit 0deb8261afe4c31b3127759ee4de36a1439cf422.
+  - DSH dsh-v0.2.2-rc.3, commit 38a6a5c965aa99ab525161efb7cc5cf1fe62fced.
+- No repeated local-source export is needed to establish these repository-level call paths.
+- QQBOT branch before this documentation update: feature/csd-cognitive-memory-slice, HEAD 6694ed6a380151111f745f6c690c8e7ec15c0e8d.
+- PR #1: Open / Draft / Unmerged, base main, head branch matches. mergeable=false is still reported; do not attempt history or base changes.
+
+## What SurfCore really does
+
+1. DSH loads the SurfCore bundle from plugins/surfcore/lib/index.js; apply(ctx) is an in-process plugin composition root.
+2. Enabled SurfCore extensions are loaded with dynamic import() and invoked in the same plugin process. The extension API exposes DSH state/config paths and the Bilibili credential path. Extensions are disabled by default, but when enabled they are trusted host code, not isolated workers.
+3. SurfCore creates a separate Node process only for the QQ bridge src/bridge.js. The launcher copies all of process.env into the child environment and does not use the QQBOT worker's allowlist, explicit inherited-handle contract, AppContainer, or WorkerHost protocol. This bridge child is not the intended observation Worker.
+4. SurfCore's Bilibili scheduler applies config().agent?.sandbox || 'danger-full-access' to its Bilibili DSH session through ctx.permissionPresets. This means the code default bypasses DSH file-effect confinement unless the local config explicitly overrides it. The current local override/effective session value is unknown; no local config was read or changed.
+5. DSH dsh-v0.2.2-rc.3 sandbox is a separate per-command file-effect confinement capability. danger-full-access bypasses it. Its Windows backend is WRITE_RESTRICTED restricted-token + Low-integrity ACL enforcement, not the QQBOT AppContainer Worker backend; the DSH docs call out partial enforcement and do not claim network/process isolation.
+
+Full source-by-source findings are in docs/design/host-identity-pseudonymization-and-attested-observation-v1.md §24.
+
+## Revised answer to the original production-chain questions
+
+- SurfCore does create a child process, but only for the QQ bridge; it does not assemble QQBOT's WorkerHost/WorkerExecutor/AppContainer chain.
+- No concrete production WorkerExecutor or factory is present in the inspected SurfCore v0.8.8 tree.
+- Enabled extensions execute in-process and can access the host process's filesystem privileges; the extension API explicitly exposes the Bilibili credential path. Keep all such extensions trusted.
+- There is no SurfCore WorkerResponse → QQBOT CSD append route. QQBOT's separate public v1/v2 observation ingress remains unauthenticated by Host attestation.
+- DSH's sandbox must not be mistaken for QQBOT's Worker isolation. The Bilibili danger-full-access default deserves a separate effective-config review before enabling autonomous local-command actions.
+
+## Verification / safety
+
+- No QQBOT source/test files were changed; no test suite was run.
+- Actions latest known run remains #825, successful on historical code head bf1d1010e3352a8dcecefd34e474523aab78cb2f; it is not verification of the current doc-only head or external runtime integration.
+- Account-level Actions quota/billing remains unverified through the repository connector. Keep the documented Billing-first gate; do not manually dispatch/rerun or change code/test paths until the owner rechecks usage. Do not add payment details or incur charges without explicit consent.
+- PR #1 remains Open / Draft / Unmerged, base main. No merge, close, Ready conversion, base change, rebase, force-push, history rewrite or sync fork.
+
+## Immediate next task
+
+Continue with static QQBOT code review rather than restarting external source discovery:
+
+1. Inspect the ordinary proposal path for the known v2-observation → v1-validator dispatch defect. Identify the exact branch and its tests; do not edit source/tests until the Billing gate is rechecked.
+2. Design one shared helper for decision-history and _apply_decision() that loads each referenced observation through the authoritative integrity path and validates payload semantics/chronology at the decision's historical prefix. Preserve legitimate missing evidence for needs_more_evidence / rejected.
+3. Audit reviewer projection for snapshot-local aliases and strict field allowlisting; do not let raw account/context/actor/source identifiers enter reviewer/model context.
+4. Keep the Windows SQLite SQLITE_READONLY diagnosis separate and unresolved; do not alter WAL, synchronous=FULL, locks or retry behavior without the exact failing diagnostics.
+5. After Billing is rechecked, run the focused tests first and then the Ubuntu/Windows matrix; never mark unexecuted tests as passed.
+
+## User-facing constraint
+
+Continue autonomously and explain changes plainly. Do not ask the owner to repeat the already-known DSH/SurfCore versions or repository URLs. Ask for local evidence only when a conclusion genuinely depends on local-only state (for example, the effective bili.config.json override or live process token/ACL state).
