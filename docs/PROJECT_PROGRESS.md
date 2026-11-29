@@ -2797,3 +2797,11 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Confirmed the ordinary v2 regression can reuse `tests/test_csd_observation_v2.py::evidence()` plus the strict normal proposal payload shape from `tests/test_csd_cognitive.py::CognitiveMemoryStoreTests.proposal()`. Must append a normal `PROPOSAL_EVENT`, not a grounded proposal, then call `evaluate_proposal()` and assert accepted memory lineage.
 - Decision evidence tamper test should alter a semantic invariant such as `untrusted=true` to false while recomputing ordinary payload/event hashes. Do not claim legacy v2 detects a fully self-consistent rewrite with every self-asserted digest updated; v2 has no host MAC. Test direct `get_event(decision_id)` through history validation and independently exercise `_apply_decision` during projection/replay.
 - Design §18 records exact fixture construction and the distinction between invalid evidence and missing evidence. No code/test change or execution.
+
+
+## Upstream QQ journal and v3 field-bound audit — 2026-11-29
+
+- Inspected `integrations/surfcore-qq-journal/observation-journal.mjs` and `observation-policy.mjs`. QQ journal uses an injected HMAC key (Buffer >=32 bytes), domain strings for account/conversation/sender/source-message/record, and `hmac:v1:<64 hex>` pseudonyms (72 characters). It checks raw refs for non-empty only, with no explicit UTF-8 byte cap; code checks key length but not CSPRNG provenance.
+- QQ journal content cap is configurable 1–16,000 code points (default 16,000), default journal cap 64 MiB, readPage 1–500. The separate SurfCore mapper permits 256,000 Python characters; Bilibili DTO references are still accepted as non-empty raw values. The journal is local JSONL and not integrated with CSD host attestation or production WorkerHost.
+- Added design §19 with source-of-limit ledger. Existing character/transport limits are not v3 UTF-8 byte limits. Raw QQ/Bilibili reference bounds, envelope/nonce/key-ID limits and canonical payload byte limits remain unresolved until authoritative platform SDK/API constraints are traced.
+- No runtime/test files changed; no tests or Actions were run.
