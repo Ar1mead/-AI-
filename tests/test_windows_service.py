@@ -172,7 +172,7 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
             raise RuntimeError("service body failed")
         with self.assertRaises(WindowsServiceError) as caught:
             run_windows_service("QQBOTHost", body, api=api)
-        self.assertIn("simulated", str(caught.exception.__cause__) if caught.exception.__cause__ else "")
+        self.assertEqual(str(caught.exception.__cause__), "service body failed")
         self.assertEqual(api.statuses[-1][0], SERVICE_STOPPED)
         self.assertNotEqual(api.statuses[-1][2], 0)
 
