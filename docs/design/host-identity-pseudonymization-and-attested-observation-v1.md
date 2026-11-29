@@ -1218,3 +1218,12 @@ The focused fake-SCM suite was rewritten around the new boundary and now include
 
 The 14 focused tests have not yet been executed in a complete CPython 3.12 checkout. No native Windows SCM/ABI test or hosted CI run has occurred. This simplifies only the in-process stop notification; it does not validate SCM callback ABI, service identity, ACL, DPAPI, or production Host composition.
 
+
+
+### 33.4 SCM stop callback/body-exit serialization
+
+The SCM control callback and service body run on different threads. The callback sets the in-process stop signal and then publishes `stop_requested` plus `SERVICE_STOP_PENDING`. Waking the body before those fields are committed creates an intermediate state in which the body may return and incorrectly classify the exit as unexpected.
+
+The service-main wrapper MUST inspect `running_marked` and `stop_requested` while holding the same lifecycle lock used by the control callback. This makes the body wait for the callback to finish publishing its stop transition before deciding whether its return was requested. A STOP that arrives only after the body has already returned remains an unexpected exit. The focused regression must exercise a callback thread distinct from the service-body thread; fake synchronous callback invocation alone does not cover this race.
+
+This is a lifecycle-shell hardening only. It does not validate the native Windows callback ABI, SCM scheduling, service installation, service identity, ACLs, DPAPI, or production Host composition.
