@@ -2254,3 +2254,27 @@ A deeper current-HEAD inspection refined the implementation plan:
 - `evaluate_proposal()` currently calls `get_event()` first, which already dispatches v2 to the v2 event-local validator, then incorrectly invokes the v1-only validator again. The shared resolver should eliminate this redundant second validation and centralize classification/dispatch.
 - Do not duplicate low-level digest/canonicalization code. Extend the existing helper/read path, and verify that the passed transaction connection is the store's active connection before relying on the same-snapshot guarantee.
 
+
+
+## 2026-11-29 — Host-only v3 attestation and trusted-write audit
+
+### Current source findings
+Rechecked the current branch implementation:
+- `WorkerHost` only orchestrates an injected `WorkerExecutor`; it has no process launcher, key provider, signer, pseudonymizer, CSD handle or append path.
+- Worker protocol v4 validates response framing/schema and binds response request ID plus adapter ID/version to the request. The generic Host layer does not itself validate the evidence platform and external target; `WorkerBackedObservationAdapter` performs those checks after WorkerHost returns. The future attestor must own and complete this validation before signing.
+- Worker response evidence includes worker-supplied observation ID and raw provenance references. SurfCore mapping computes observation IDs with ordinary SHA-256 from platform/account/record ID, not keyed Host pseudonymization.
+- `adapters/csd_mapping.py` uses adapter ID + observation ID for CSD event/correlation IDs and copies account/context/actor/external/source/artifact references into v2 payloads.
+- CSD public `submit_event()` accepts legacy v1/v2 observations. There is no v3 event family, Host signer/keyring, verifier capability, or dedicated attested append method. v3 remains closed by the current typed event allowlist.
+- `internal=True` is an internal CSD decision control, not a cryptographic Host proof.
+- Windows worker isolation components exist (allowlisted environment, suspended process + Job Object, AppContainer empty capabilities, explicit pipes, fixed dispatch), but no production composition root wires them with WorkerHost, key custody, signing, verification and CSD v3 append.
+
+### Critical architecture decision
+Do not put Host identity/signing secrets in a DSH/SurfCore extension process: SurfCore extensions are loaded in-process. The production trust root should be a dedicated QQBOT Host process/service. DSH/SurfCore acts only as a narrow local IPC bridge/caller. The QQBOT Host owns CSD, key providers, signer and trust anchor; resolves all adapter/operation permissions from its own allowlist; launches the isolated Worker; validates the full request/manifest/platform/target binding; pseudonymizes and signs; and alone calls the dedicated CSD attested append API.
+
+Local IPC peer authentication, message schema, ACL and replay protections are not yet specified and are a mandatory design gate. Same-user named-pipe ACL alone must not be assumed to identify the intended process.
+
+### Attestation meaning and legacy boundary
+Host signature proves only that the trusted Host accepted and signed this exact normalized envelope. It does not prove that external content is true or that an actor/source identity is authentic. Content and source claims remain untrusted evidence. v1/v2 remain legacy/unattested and must never be silently upgraded to v3.
+
+### Work performed
+Documentation-only static audit. No source/test changes, no test execution, no workflow dispatch/rerun, no billing/payment change. Actions account quota remains unverified. PR #1 restrictions remain unchanged.
