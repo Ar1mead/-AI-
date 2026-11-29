@@ -166,28 +166,31 @@ def run_windows_service(
     def handler(control: int, event_type: int, event_data: int, context: int) -> int:
         nonlocal stop_requested
         del event_type, event_data, context
-        try:
-            if control == SERVICE_CONTROL_INTERROGATE:
-                with lock:
+        # Keep callback error recording under the lifecycle lock as well. A
+        # woken service body must not publish STOPPED before a failed
+        # STOP_PENDING update has been recorded.
+        with lock:
+            try:
+                if control == SERVICE_CONTROL_INTERROGATE:
                     if status_handle is not None and not api.set_service_status(status_handle, status):
                         return ERROR_GEN_FAILURE
-                return NO_ERROR
-            if control not in (SERVICE_CONTROL_STOP, SERVICE_CONTROL_SHUTDOWN):
-                return ERROR_CALL_NOT_IMPLEMENTED
-            with lock:
+                    return NO_ERROR
+                if control not in (SERVICE_CONTROL_STOP, SERVICE_CONTROL_SHUTDOWN):
+                    return ERROR_CALL_NOT_IMPLEMENTED
                 if state == SERVICE_STOP_PENDING or stop_requested:
                     return NO_ERROR
                 if state != SERVICE_RUNNING:
                     return ERROR_SERVICE_CANNOT_ACCEPT_CTRL
-                # The body may wake immediately; the lock ensures STOP_PENDING
-                # is published before its final STOPPED status can be reported.
+                # The body may wake immediately; the lock ensures it cannot
+                # inspect lifecycle flags or publish STOPPED until this
+                # callback has completed the STOP_PENDING transition.
                 signal.set()
                 stop_requested = True
                 publish(SERVICE_STOP_PENDING, checkpoint=1, wait_hint=STOP_WAIT_HINT_MS)
-            return NO_ERROR
-        except BaseException as exc:
-            callback_errors.append(exc)
-            return ERROR_GEN_FAILURE
+                return NO_ERROR
+            except BaseException as exc:
+                callback_errors.append(exc)
+                return ERROR_GEN_FAILURE
 
     handler_callback = _HANDLER_CALLBACK(handler)
 
@@ -214,12 +217,15 @@ def run_windows_service(
         finally:
             try:
                 if status_handle is not None:
-                    failed = bool(callback_errors)
-                    publish(
-                        SERVICE_STOPPED,
-                        win32_exit=ERROR_SERVICE_SPECIFIC_ERROR if failed else NO_ERROR,
-                        service_exit=SERVICE_SPECIFIC_FAILURE if failed else 0,
-                    )
+                    # Read callback failures and publish the terminal state
+                    # atomically with respect to SCM callback execution.
+                    with lock:
+                        failed = bool(callback_errors)
+                        publish(
+                            SERVICE_STOPPED,
+                            win32_exit=ERROR_SERVICE_SPECIFIC_ERROR if failed else NO_ERROR,
+                            service_exit=SERVICE_SPECIFIC_FAILURE if failed else 0,
+                        )
             except BaseException as exc:
                 callback_errors.append(exc)
 
