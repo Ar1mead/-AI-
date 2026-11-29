@@ -726,3 +726,24 @@ There is nevertheless an important separate trust gap: `CognitiveMemoryStore.sub
 
 No code or test files were changed in this audit. No tests were run. This is a static repository audit, not a DSH/SurfCore runtime or AppContainer token/ACL verification. The next implementation gate is to define one trusted Host composition/ingestion boundary and ensure only it can convert validated worker output into attested CSD v3 events; keep v1/v2 explicitly legacy/unattested and close any unintended direct-ingress route. Before implementing that boundary, obtain the external DSH/SurfCore composition details or a local runtime trace so the integration point is not guessed.
 
+
+
+### 23.6 Follow-on CSD append, direct-read, decision-history and replay audit
+
+A focused read of `core/csd/cognitive.py` confirms several distinctions that must be preserved when implementing the Host attestation gate:
+
+- `submit_event()` calls `_validate_event()`; for v2 it invokes `_validate_observation_v2_event()` immediately. For v1, local schema validation is performed by `_apply_projection_event()` inside the append transaction. Therefore the v1/v2 public-submit route is not a pure hash-only write, but it is still an unauthenticated in-process observation ingress.
+- `_validate_observation_v2()` checks the complete payload shape, content digest, timestamps, provenance field pairing, coverage structure and `untrusted is True`. Its `coverage.notes` rule only requires a list of non-empty strings. It does not provide privacy scrubbing, pseudonymization, allowlisting or Host provenance.
+- Direct read and duplicate acknowledgement call `get_event()` and `_validate_event_local_shape()`; Recovery calls `_validate_event()` and then `_apply_projection_event()`. These paths revalidate observation v1/v2 schemas. That protects structural integrity, but cannot distinguish a Host-attested event from an arbitrary caller-submitted event because v1/v2 carry no verified Host attestation.
+- `_validate_decision_event_history()` checks that referenced evidence IDs exist, precede the decision, and have an observation event type. It does not call `get_event()` for each observation row or independently invoke the observation payload validator there.
+- `_apply_decision()` similarly checks evidence existence and event type, proposal binding, state version and decision semantics, but does not independently validate the referenced observation payload before applying the projection. It relies on other event-read/replay integrity paths.
+- `_apply_projection_event()` validates an observation event when the observation itself is replayed. This is not a substitute for validating every evidence payload at the exact decision/replay boundary, especially for direct decision history verification and any future alternate projection entrypoint.
+
+This confirms the previously tracked gap: decision history and `_apply_decision()` should share an explicit helper that loads each referenced observation through the authoritative integrity path and verifies its event-local schema/semantics at the decision's historical sequence. The helper must preserve legitimate missing-evidence outcomes (`needs_more_evidence` / `rejected`) and reject future-sequence, wrong-type, corrupt, malformed or unattested-as-required evidence. Do not silently make this change while the attested v3 ingestion contract is still being designed.
+
+### 23.7 Security interpretation
+
+- Event hash integrity answers “were these stored bytes changed?” It does not answer “who was authorized to submit this observation?”.
+- Schema validation answers “does this payload have the expected shape?” It does not answer “did a trusted Host validate and pseudonymize it?”.
+- A v2 `untrusted: true` marker is a statement in caller-controlled payload data, not a cryptographic attestation.
+- Therefore v1/v2 must remain explicitly legacy/unattested. New v3 acceptance should require a verifier-backed attestation and a trusted Host-only ingress capability; public callers must not be able to manufacture the attestation or provide a self-selected trust key.
