@@ -3183,3 +3183,13 @@ Do not expand into a generic RPC framework. Do not connect a remote reviewer pro
 - No workflow was dispatched and no new test was triggered. Existing workflow path filters do not include root `pyproject.toml`; avoiding a potentially billable hosted run was intentional.
 - No service lifecycle, Host entrypoint, CSD database open, key provisioning, or runtime behavior was added. Do not describe the Host as executable/production-ready.
 - Next: choose the Windows Service lifecycle implementation based on a bounded comparison of direct SCM integration, pywin32 and a pinned external service wrapper; verify Python 3.12 support, service identity/service-SID ACL behavior, stop/restart semantics, packaging and update behavior before adding service-specific dependencies. Then implement the narrow Host lifecycle shell with fail-closed startup and focused tests.
+
+## Windows Host service lifecycle selection — 2026-11-29
+
+- Compared direct SCM via `ctypes`, pywin32, and WinSW. Selected direct SCM via stdlib `ctypes` for the first implementation slice to avoid a native Python extension or external wrapper binary in the Host trust boundary. The repo already uses `ctypes` for Windows worker primitives.
+- pywin32 has CPython 3.12 wheels, but its own deployment guidance calls out global install/DLL path and post-install concerns for services. WinSW provides lifecycle commands but adds a separately pinned executable/configuration and v2/v3 release-line considerations.
+- Initial identity target: dedicated virtual service account `NT SERVICE\\QQBOTHost`, not LocalSystem, Administrator, LocalService shared identity, or the interactive user. Configure service-specific SID and narrow ACLs. Restricted vs unrestricted service SID mode remains undecided pending Windows validation.
+- User-scope DPAPI under the service identity is the leading key-store candidate; must prove profile availability and stop/start/reboot recovery on Windows 11. Machine-scope DPAPI is not the default fallback.
+- Named pipe must use explicit DACL, local-only restriction, PID/token/session/process validation; check impersonation result and fail closed. A caller SID alone does not prove DSH identity.
+- Next code slice is limited to SCM lifecycle shell (service dispatcher, control handler, status transitions, bounded graceful stop, failure mapping and native handle cleanup) plus deterministic fake-API tests. No DB, keys, Worker or IPC yet.
+- This is a documentation/source research decision only. No Windows service or ACL behavior was executed, no new test/Actions run was triggered.
