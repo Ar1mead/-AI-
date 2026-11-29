@@ -3,15 +3,49 @@
 **最后核对：** 2026-11-29（UTC+08:00）  
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
-**最近代码提交：** `8fb307c09f49a420b652d07bfc0c4333175780b0`（改用 threading.Event 作为 SCM stop signal）  
-**本轮实时分支 HEAD：** `90efa8e71e33c5807060450cdd9e52163c49fd04`（包含本轮项目进度/交接文档同步）  
-**最近测试提交：** `b6407156779ad19b40993f561cbf5b7f2c54a030`（14 项 SCM fake-API 测试；尚未执行）  
+**最近 SCM 源码修复提交：** `833d1727720ff9219cf284231afa380f667cd48e`（修复 STOP callback 唤醒 service body 时的状态读取竞态）  
+**最近 SCM 测试提交：** `75f1fd0e4bb9346373a96be2c0ff069ba45b23d0`（15 项 fake-SCM 测试，含跨线程退出竞态回归；尚未执行）  
+**最近设计文档提交：** `df7da4c66baea999b1cf5a336a789ef2833686e4`  
+**本次交接文档更新前实时 PR head：** `383ea75bb8d61bc2c913507354f970f612a756e0`（本交接提交后请下窗口重新读取实时 head）  
 **最近历史 CI 基线：** Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042`（Ubuntu/Windows 均通过，各发现 663 项测试；不覆盖本轮 Host 代码）  
 **Run #828 验证的代码/CI head：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（完整矩阵通过；后续 `01963ced`、`6dc19ce` 为文档提交）  
 **分支同步说明：** 当前 HEAD 已实时核实为 `90efa8e71e33c5807060450cdd9e52163c49fd04`；Run #828 只验证旧代码提交 `3b30c13f63673764c627a56741ddbe41fa0b2042`，不覆盖 SCM Host 代码。  
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
+
+## 1.9 SCM stop-callback/body-exit race 修复与交接状态纠正 — 2026-11-29
+
+**实时核查结果：**
+- 本轮开始时 PR #1 的实际 head 是 `c95923799d54859f94502a1015db905959ba1415`，不是文档中写的 `90efa8e71e33c5807060450cdd9e52163c49fd04`。该 `c959237` 提交只改了 `docs/HANDOFF_CURRENT.md`，但没有同步更新 `PROJECT_PROGRESS.md`，造成文档报告的 HEAD 落后。随后源码、测试和文档提交已依次推进分支；本节记录的是修复内容，**下一窗口仍必须实时查询当前 PR head**。
+- PR #1 核查时为 state=open、draft=true、merged=false、base=main、head branch=feature/csd-cognitive-memory-slice；本节最后一次 PR 元数据查询时 head 为 `df7da4c66baea999b1cf5a336a789ef2833686e4`，随后项目进度文档更新提交为 `383ea75bb8d61bc2c913507354f970f612a756e0`。本交接文档提交会再次推进 head。PR 的 mergeable=false；没有尝试 merge、关闭、转 Ready、改 base 或改写历史。
+- 对 `df7da4c` 的 PR-triggered workflow 查询和 combined status 查询均为空；这只说明该查询接口未返回 PR run/status，不足以推断 push-triggered runs 或 Actions Billing 当前状态。没有触发 workflow_dispatch、rerun 或 Actions。
+- 当前 workflow 仍未将 `qqbot_host/**`、`tests/test_windows_service.py`、`pyproject.toml` 纳入路径过滤；compileall 仍只覆盖 `adapters core tests`；没有 SCM focused test step。
+
+**本轮发现并修复：**
+- `run_windows_service()` 的 STOP callback 原先先执行 `signal.set()`，之后才设置 `stop_requested=True`。被唤醒的 service body 可能先返回并在 callback 完成前读取到旧状态，误报“service_body returned without a STOP or SHUTDOWN request”。
+- 修复：service body 返回后的 `running_marked` / `stop_requested` 检查现在在同一个 lifecycle lock 下执行。若 callback 正在处理 STOP，service body 的退出检查会等待 callback 完成状态发布；如果 body 在 STOP 请求开始前自行返回，仍会 fail closed。
+- 新增跨线程回归测试：控制回调线程在唤醒 body 后短暂停留，body 并发返回，验证 service-main 的退出判断必须等待 callback 发布 STOP 状态。
+- Source commit：`833d1727720ff9219cf284231afa380f667cd48e`。
+- Test commit：`75f1fd0e4bb9346373a96be2c0ff069ba45b23d0`。
+- 测试数从 14 增至 15。新增测试尚未执行，不得标记为通过。
+
+**验证环境与边界：**
+- 当前工具容器只有 Python 3.13.5，没有 CPython 3.12，也没有已检出的 QQBOT 仓库目录。
+- 此前浅克隆因无法解析 github.com（DNS/network failure）而在 checkout 前失败。本轮再次确认本容器仍无 Python 3.12 和 repo checkout。
+- 因此本轮没有执行 15 项测试，也没有执行完整项目测试或 compileall；没有 Windows 原生 SCM callback ABI / SERVICE_STATUS layout / 服务安装与生命周期验证。
+- Run #828 仍只是旧提交 `3b30c13f63673764c627a56741ddbe41fa0b2042` 的历史基线，不覆盖当前 Host shell。
+- Billing/runner availability 未能从现有只读 GitHub 工具核实；不能声称额度恢复。没有触发 Actions、rerun 或付费用量。
+
+**下一步必须按顺序：**
+1. 重新读取 GitHub 最新 `PROJECT_PROGRESS.md`、`HANDOFF_CURRENT.md`、Host identity design 和 cross-episode contract；重新核对 PR #1 head/base/state。
+2. 获得真实 CPython 3.12 + 完整仓库 checkout。优先用户 Windows 11 本机；否则只有在明确确认零费用 runner 可用后才使用 hosted CI。
+3. 执行 `python -m unittest discover -s tests -p test_windows_service.py -v`，再执行 `python -m compileall -q qqbot_host tests`。记录原始结果，不把静态检查视为测试通过。
+4. 在聚焦测试真实运行后，才调整 workflow：纳入 `qqbot_host/**`、`tests/test_windows_service.py`、`pyproject.toml` 的 path filters；compileall 覆盖 `qqbot_host`；加入 SCM focused test step。触发前先确认 Billing/runner，不启用付费额度。
+5. 在 Windows 11 实测 callback ABI、SERVICE_STATUS layout、服务安装/启动/停止/重启、专用 virtual service account、service SID、ACL、DPAPI profile/key recovery。
+6. 此后再做 production Host composition root、Host-only IdentityKeyProvider、CSD 独占写入；Reviewer Provider 继续保持禁连，直到 alias、DTO allowlist、durable event 和递归泄露测试全部完成。
+
+PR #1 继续必须保持 Open / Draft / Unmerged、base=main。禁止未经明确授权 merge、close、Ready 转换、改 base、rebase、force-push、重写历史或 sync fork。
 
 ## 1.8 实时仓库核查与测试执行环境阻塞 — 2026-11-29
 
