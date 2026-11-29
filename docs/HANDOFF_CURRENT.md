@@ -4,7 +4,8 @@
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
 **最近代码/测试提交：** `4f2c92772f31f4315e25320d193b72d86511b2c6`（Worker 路径/句柄测试与 CSD 持久化测试夹具修正；Run #825 验证通过）  
-**本轮实时分支 / PR #1 head：** `bf1d1010e3352a8dcecefd34e474523aab78cb2f`（workflow path-filter 修正；Run #825 在此 SHA 通过）  
+**Run #825 验证的代码/CI head：** `bf1d1010e3352a8dcecefd34e474523aab78cb2f`（完整矩阵通过）  
+**当前实时分支 / PR #1 head：** `421c34e6e3b8864539ab725c148d8b611ba7a6b8`（其后只有文档同步提交，未改源代码、测试或 workflow）  
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
@@ -1639,7 +1640,7 @@ The dirty state is therefore explained by five add/add paths with different blob
 
 ### 当前远端状态
 - 活动分支：`feature/csd-cognitive-memory-slice`。
-- 当前已核实 HEAD / PR #1 head：`bf1d1010e3352a8dcecefd34e474523aab78cb2f`。
+- Run #825 验证的代码/CI HEAD：`bf1d1010e3352a8dcecefd34e474523aab78cb2f`。文档同步后当前实时 HEAD / PR #1 head：`421c34e6e3b8864539ab725c148d8b611ba7a6b8`；测试 SHA 之后未改源代码、测试或 workflow。
 - PR #1：Open / Draft / Unmerged；base=`main`；head=`feature/csd-cognitive-memory-slice`；mergeable=false/dirty。禁止 merge、close、转 Ready、改 base、rebase、force-push、重写历史或 sync fork。
 - 仓库 Public。GitHub 连接器不能读取 Billing usage 细节；不要推测剩余额度或收费。实际 hosted Ubuntu 与 Windows Runner 已在 2026-11-29 成功分配并完成 Run #825。
 
