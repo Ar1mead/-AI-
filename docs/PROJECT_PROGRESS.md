@@ -2826,3 +2826,11 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Windows 11 production secret custody remains unimplemented: evaluate DPAPI/Credential Manager + restrictive ACL and a user-controlled encrypted recovery export. Database + key registry must be backed up as one set; use SQLite online backup/checkpoint rather than copying only the main DB while WAL may be active.
 - Repository currently has no crypto dependency manifest and workflow installs no crypto package. Ed25519 implementation selection/pinning and Ubuntu/Windows CI dependency setup are explicit gates; do not write a homemade primitive or fallback to HMAC.
 - Added design §21. Static/design only: no source/test changes or execution. Billing/Hosted Runner gate remains in force.
+
+
+## Windows worker/key-isolation audit — 2026-11-29
+
+- Reviewed Windows worker environment construction, launch plan, process launcher, fixed entrypoint/dispatch and WorkerHost. The environment is explicit and rejects unknown inherited variables; process launch is suspended-first with Job assignment and explicit stdio handle inheritance; the worker entrypoint uses a fixed dispatch table.
+- This is a useful basis for keeping identity HMAC secrets and Ed25519 private keys out of the worker. Worker receives only bounded request bytes; raw target refs required for reading may cross this transport, but no key bytes, CSD path/handle, signer capability or key-provider path may be sent.
+- Important caveat: WorkerHost is still injected-executor orchestration and does not itself create a process. The reviewed Windows process components exist, but this audit does not prove the actual DSH/SurfCore application wires a complete production executor end to end. AppContainer ACL/token/handles/runtime and production wiring still require end-to-end verification.
+- Added design §22. No source/test changes or execution.
