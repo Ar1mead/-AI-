@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import threading
-import time
 import unittest
+from unittest.mock import patch
 
 from qqbot_host.windows_service import (
     ERROR_CALL_NOT_IMPLEMENTED,
@@ -296,8 +296,29 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
         api.fail_status_calls = {3}
         callback_error_entered = threading.Event()
         release_callback_error = threading.Event()
+        body_returned = threading.Event()
+        main_lock_attempted = threading.Event()
         callback_threads = []
         release_threads = []
+        release_observed = []
+        real_rlock = threading.RLock
+        main_thread_id = threading.get_ident()
+
+        class TrackingLock:
+            def __init__(self):
+                self._inner = real_rlock()
+
+            def __enter__(self):
+                if (
+                    threading.get_ident() == main_thread_id
+                    and body_returned.is_set()
+                ):
+                    main_lock_attempted.set()
+                self._inner.acquire()
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                self._inner.release()
 
         def paused_last_error(message):
             if message == "SetServiceStatus failed":
@@ -319,21 +340,25 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
             self.assertTrue(callback_error_entered.wait(2))
 
             def release_error():
-                time.sleep(0.05)
+                release_observed.append(main_lock_attempted.wait(2))
                 release_callback_error.set()
 
             releaser = threading.Thread(target=release_error)
             release_threads.append(releaser)
             releaser.start()
             # Return while the STOP callback is still handling its failed
-            # STOP_PENDING report. The terminal status must include that error.
+            # STOP_PENDING report. The main thread must reach the shared lock
+            # before the callback is allowed to record and release the error.
+            body_returned.set()
 
-        with self.assertRaises(WindowsServiceError):
-            run_windows_service("QQBOTHost", body, api=api)
+        with patch("qqbot_host.windows_service.threading.RLock", TrackingLock):
+            with self.assertRaises(WindowsServiceError):
+                run_windows_service("QQBOTHost", body, api=api)
 
         for thread in callback_threads + release_threads:
             thread.join(2)
             self.assertFalse(thread.is_alive())
+        self.assertEqual(release_observed, [True])
         self.assertEqual(
             [item[0] for item in api.statuses],
             [SERVICE_START_PENDING, SERVICE_RUNNING, SERVICE_STOPPED],
