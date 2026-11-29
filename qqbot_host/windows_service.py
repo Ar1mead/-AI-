@@ -89,9 +89,10 @@ class _NativeStopSignal:
 
     def close(self) -> None:
         if self._handle:
-            handle, self._handle = self._handle, None
+            handle = self._handle
             if not self._api.close_handle(handle):
                 raise self._api.last_error("CloseHandle failed for stop event")
+            self._handle = None
 
 class _WindowsScmApi:
     """Thin native API wrapper, isolated behind a fakeable boundary."""
@@ -250,6 +251,10 @@ def run_windows_service(
             callback_errors.append(exc)
         finally:
             try:
+                signal.close()
+            except BaseException as exc:
+                callback_errors.append(exc)
+            try:
                 if status_handle is not None:
                     failed = bool(callback_errors)
                     publish(
@@ -257,10 +262,6 @@ def run_windows_service(
                         win32_exit=ERROR_SERVICE_SPECIFIC_ERROR if failed else NO_ERROR,
                         service_exit=SERVICE_SPECIFIC_FAILURE if failed else 0,
                     )
-            except BaseException as exc:
-                callback_errors.append(exc)
-            try:
-                signal.close()
             except BaseException as exc:
                 callback_errors.append(exc)
 
