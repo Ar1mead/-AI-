@@ -20,7 +20,7 @@ Stage 1A does **not** create canonical human/AI subjects, link QQ and Bilibili i
 
 ## 2. Verified current implementation gaps
 
-The following are static findings against the current branch HEAD `476a8429fafd3a7246055e25b428cff11eb1d38c`:
+The following are static findings against the runtime-code snapshot `870e049833f6f5ffad26e44547acea3326edb5f4` (the current branch HEAD later advanced through documentation-only commits):
 
 1. `adapters/platforms/surfcore/mapping.py::map_surfcore_record` accepts platform references from the worker DTO and copies them into `ObservationEvidence`: `account_ref`, `external_ref`, `context_ref`, `actor_ref`, `parent_ref`, `source_ref`, and `source_artifact_ref`.
 2. The same mapper derives `observation_id` as an ordinary SHA-256 over `platform\0account_ref\0record_id`. This is stable but not secret-keyed; low-entropy or guessable IDs can be dictionary-tested. Hashing is not pseudonymization.
@@ -220,3 +220,47 @@ This is the correct default for the cognitive event log, but it has a future int
 - recovery/backup and key-rotation design before production use.
 
 Do not add this vault in Stage 1A. Stage 1A remains read-only and one-way. This note prevents a later implementation from weakening the CSD privacy boundary just to make outbound actions convenient.
+
+
+## 12. Pre-implementation security review clarifications — 2026-11-29
+
+The following requirements close ambiguities found by reviewing the actual request, worker and mapping contracts. They refine this design; they do not authorize runtime changes before the CI capacity gate.
+
+### 12.1 Host-created request identity and replay
+
+- Do not treat `ObservationRequest.request_id` as proof of host origin. It is supplied at the adapter API boundary and may be caller-controlled. The host ingestion service must create its own cryptographically random request nonce (at least 128 bits from the OS CSPRNG) after selecting the registered adapter manifest.
+- Keep the caller request ID, host nonce, adapter ID/version, platform and normalized target binding as distinct values. Only the host nonce and host-selected manifest identity are included in the attested envelope. Do not copy a caller-provided ID into a field described as host-authenticated.
+- A retry of the exact same signed event/envelope is an idempotent duplicate. A new ingestion attempt must get a fresh host nonce and a fresh event identity. The append transaction must reject reuse of one host nonce by a different event identity; enforce this with a durable uniqueness check/index, not a process-local set. Recovery must validate this invariant too.
+- The attestation binds the nonce, but the nonce is not a substitute for the MAC. Never accept a worker-provided nonce or request binding.
+
+### 12.2 Pre-ingestion data-flow and diagnostics
+
+- The privacy boundary starts before model context, durable storage and diagnostics—not merely at CSD serialization. Raw `ObservationRequest.target_ref`, request payload fields, worker DTO references and URI locators may be used transiently for the requested platform read, but must not be added to model prompts, durable request logs, event metadata, error messages, telemetry or ordinary diagnostics.
+- Treat worker warnings and free-form error details as untrusted content that may echo identifiers. Do not persist or forward them verbatim. Map recognized failures to a small allowlisted error-code vocabulary and discard unknown free-form details; any retained bounded semantic note must be host-authored and demonstrably identifier-free.
+- The host must construct the v3 payload from an explicit allowlist of schema fields after transformation. Do not serialize arbitrary worker metadata or copy unknown keys into provenance.
+- Validate structured references before HMAC: exact UTF-8 encodability, bounded byte length per field, reject NUL and disallowed control characters, reject empty/whitespace-only values, and avoid logging rejected values. Do not Unicode-normalize opaque IDs. Define separate maximum byte limits for account/actor/resource refs and URI locators in the implementation contract; do not rely on a single unconstrained string validator.
+- This does not claim that arbitrary observation content, captions, messages, subtitles or extracted text is scrubbed. Such content remains untrusted and must not be described as anonymized. Keep it out of model context until the later trust/ingestion policy explicitly permits it.
+
+### 12.3 Key hierarchy and version lifecycle
+
+- Replace the single ambiguous provider sketch with two narrow capabilities: an identity pseudonymization service and an event-attestation signer/verifier. Neither API exposes raw key bytes to WorkerHost, adapters or CSD.
+- Specify deterministic domain-separated key derivation from a host master secret using HMAC-SHA-256 with fixed, versioned labels (for example, separate labels for identity references and event attestation). Identity purpose separation remains an additional input domain. The identity and attestation derived keys must never be interchangeable.
+- Record independent non-secret key IDs and positive versions for the identity and attestation domains. Pin active versions in host configuration; missing or mismatched configuration fails closed. Verification resolves the exact historical attestation key ID/version recorded in the event. Do not silently fall back to the current key.
+- Document a production secret-provider decision, backup/restore procedure and key availability check before deployment. Backups must preserve all versions required by durable events. Loss of an identity key prevents stable future pseudonym generation; loss of an attestation key prevents historical verification. These are separate operational failure modes.
+- Use constant-time MAC comparison. Reject malformed algorithm labels, key IDs, versions, MAC lengths and encodings before comparison. MAC is over a canonical, versioned envelope encoding with deterministic field ordering and explicit UTF-8/JSON constraints; reject non-finite numbers and unsupported payload types rather than silently coercing them.
+
+### 12.4 Attested payload and URI policy
+
+- The host must never persist a raw source URI after HMAC transformation. Do not assume parsing a URL and replacing only its final path segment is sufficient: identifiers may occur in hostnames, query strings, fragments, nested/escaped paths and user-info. Treat the complete original locator as an opaque value for its dedicated HMAC purpose.
+- The host-created event ID and correlation ID must be derived only from host-selected non-secret metadata and host pseudonyms; they must not embed adapter-supplied raw references, caller request IDs or unkeyed worker observation IDs.
+- Include an explicit attestation envelope version and canonicalization version. Bind event ID, occurred-at, correlation ID, event type, host-selected source, registered manifest identity/version, platform, host nonce, identity key ID/version, and the complete canonical payload excluding only the MAC bytes. Attestation algorithm and key metadata are themselves validated and bound.
+- The v3 schema validator must reject raw/unversioned references in every structured reference slot and require the correct purpose/platform/key-version prefix. Prefix checking is schema hygiene only; cryptographic attestation remains mandatory.
+
+### 12.5 Scope and compatibility clarifications
+
+- Existing adapter DTOs and `ObservationEvidence` remain untrusted transport structures. Do not mutate their meaning globally or pretend their current fields have become pseudonymous. Introduce a separate host-ingested v3 type/constructor so legacy v2 mapping remains stable and clearly marked as un-attested.
+- Ensure the host's registered manifest is the source of adapter ID/version/platform; do not trust metadata returned by the worker even if it matches expected strings. Confirm the requested operation/capability is declared by the manifest before dispatch.
+- The host should discard or redact transient raw DTO references as soon as v3 construction completes, but Python object deletion is not secure memory erasure and must not be represented as such.
+- No arbitrary-content sanitization, locator vault, account linking, subject resolution, preference changes, goal changes, or outbound platform action is introduced by these clarifications.
+
+**Implementation readiness note:** Stage 1A is still design-only. Before coding, turn the limits, envelope canonicalization, key derivation labels, nonce uniqueness storage and host-only capability construction into explicit typed contracts and focused tests. Do not relax the CI/billing gate recorded in the current handoff.
