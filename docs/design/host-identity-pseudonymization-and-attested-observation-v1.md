@@ -1171,3 +1171,15 @@ External references reviewed:
 - WinSW releases and CLI/configuration: https://github.com/winsw/winsw/releases and https://winsw.github.io/documentation/v3/docs/cli-commands/
 
 This is a source/documentation-based selection, not a Windows runtime verification. No service was installed or started; no ACL, virtual account, DPAPI profile, named pipe or shutdown behavior was tested on the user's Windows machine.
+
+
+## 33. Minimal Windows SCM lifecycle shell — 2026-11-29
+
+- Added `qqbot_host/windows_service.py` using standard-library `ctypes` bindings for the SCM dispatcher, extended control handler, service status publication, manual-reset stop event and handle cleanup.
+- Service-body contract: initialize all required dependencies; call `mark_running` only after ready; then wait for the stop signal and close owned resources before returning. Premature return before `mark_running` and exceptions map to a service-specific failure status.
+- STOP and SHUTDOWN are accepted only after RUNNING; INTERROGATE republishes the current status; unknown controls return `ERROR_CALL_NOT_IMPLEMENTED`. The stop event is signaled before STOP_PENDING publication while holding a re-entrant state lock, preventing the body from publishing STOPPED ahead of STOP_PENDING.
+- Added six fake-SCM tests in `tests/test_windows_service.py`. A temporary local harness mirroring the lifecycle logic passed six cases on Python 3.13.5. The committed test module was not executed against a complete repository checkout; this is not CI verification.
+- The 20-second STOP_PENDING wait hint is not an enforced timeout. The future Host body must implement bounded shutdown and checkpoint updates as needed.
+- No real Windows SCM/native callback ABI, service identity, virtual account, service SID mode, ACL, DPAPI profile, installer, named pipe, CSD connection, Worker launch or key provider was implemented or tested. No production Host composition root or CLI exists.
+- Existing workflow path filters were not changed and no hosted Actions run was triggered; these new test/source paths are not yet CI-covered.
+- Next: review failure/cleanup edge cases and execute the committed tests under Python 3.12 in a full checkout. Only then add Windows-specific CI and validate install/start/stop/restart, service identity and ACL behavior on Windows 11 before connecting any privileged resource.
