@@ -639,3 +639,24 @@ Before code:
 5. Finalize canonical signature bytes, nonce encoding, event schema and per-field UTF-8 byte limits from authoritative upstream constraints.
 
 This section records the protocol and module ownership decision; no key provider, signer, verifier, DTO or v3 runtime implementation is present yet.
+
+
+## 22. Existing Windows worker boundary — key isolation audit
+
+Static source review of the current Windows worker implementation found useful controls already present:
+
+- windows_environment.py builds an explicit environment allowlist. It includes only OS/runtime paths and Python safety flags; arbitrary parent environment variables (including typical secret variables) are rejected.
+- windows_process.py launches the worker suspended, assigns it to the configured Job Object before resuming, and uses explicit inherited stdio handles rather than inheriting arbitrary host handles.
+- windows_appcontainer.py / startup / job / ACL components configure an AppContainer with an empty capability set, constrained resource/CPU limits and controlled access to the staged runtime and worker temporary directories.
+- worker_entrypoint.py uses a fixed dispatch table and a host-selected dispatch key. It does not accept module paths, dynamic imports, shell commands or request-controlled callables.
+- The worker receives its bounded request through the pipe. Raw target/resource refs required for the read operation may therefore cross the Host-to-Worker transport, but no key bytes, CSD database handle/path or signing capability should be included.
+
+Important limitations:
+- WorkerHost itself is an injected-executor orchestration layer; it does not create a process or sandbox. The Windows process components and their tests exist, but this static review does not establish that the production application currently wires a complete Windows executor into WorkerHost and the actual SurfCore/DSH runtime.
+- The explicit environment allowlist is a useful defense against accidental secret inheritance, not proof that a worker can never access host resources. The actual AppContainer ACL, token, inherited handles, staged runtime and process wiring must be tested end to end.
+- Do not place identity-key files, private signing keys, credential-vault handles, or key-provider paths in worker arguments, environment, request payload, staged runtime, temp directories or inherited handles.
+- Host must complete pseudonymization and signing after receiving and validating the worker response. Worker-produced HMAC-shaped values, metadata or request IDs are not trusted proof.
+
+Implementation consequence: keep IdentityKeyProvider and AttestationSigner in the trusted host process; give the worker only the minimal read request and stdio transport. Give CSD only the AttestationVerifier backed by pinned public keys. The host must reject any future launch-plan/environment change that introduces secret-bearing variables or handles.
+
+This is a static source review, not evidence of a live DSH/SurfCore production connection or a completed end-to-end security test.
