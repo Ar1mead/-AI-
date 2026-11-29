@@ -2201,3 +2201,44 @@ Continue with the QQBOT internal correctness audit, not another round of generic
 - No merge, close, Ready conversion, base change, rebase, force-push, history rewrite or sync fork without explicit user authorization.
 - Continue explaining work in plain Chinese, fix concrete correctness/privacy problems before expanding features, and update both progress and handoff docs after each substantial work unit.
 - No source/test changes or test execution occurred in the just-completed audit. Do not describe any finding as fixed.
+
+
+# 2026-11-29 — current-window handoff refresh (live HEAD 22a50f1)
+
+## Verified repository state before this documentation-only refresh
+- Repository: `Ar1mead/QQBOT`
+- Branch: `feature/csd-cognitive-memory-slice`
+- HEAD: `22a50f1f8675ddee3f1a52727073fef6ec62821e`
+- PR #1: Open / Draft / Unmerged; base `main`; head matches branch.
+- GitHub reports `mergeable=false`; compare against `main` is diverged, 1,746 ahead / 10 behind. Do not rebase, merge, retarget, force-push or rewrite history. This is recorded as a separate integration risk, not permission to fix it.
+- Repository visibility: Public.
+
+## Actions and Billing
+- Latest run: #825, ID `46250850820`, success on Ubuntu and Windows.
+- Run head SHA: `bf1d1010e3352a8dcecefd34e474523aab78cb2f`; the code/test checkpoint is `4f2c92772f31f4315e25320d193b72d86511b2c6`. Full test discovery: 655 tests per OS; Ubuntu 21 skipped, Windows 6 skipped.
+- This is real hosted execution evidence for that checkpoint only. It does not verify any later source changes.
+- Billing usage could not be read through the connected GitHub interface. Runner allocation in #825 does not prove remaining quota. Keep the planned ~2026-12-02 owner-side Billing check. Until the owner confirms included compute availability, do not modify source/test paths, manually dispatch or rerun Actions, add payment details or incur charges.
+
+## Current source findings (rechecked at HEAD)
+1. `core/csd/cognitive.py::evaluate_proposal()` accepts v1/v2 observation event types but always calls the v1-only `_validate_observation()`. A valid v2 observation can therefore fail ordinary proposal evaluation. No shared type-dispatch helper exists.
+2. `_validate_decision_event_history()` and `_apply_decision()` check referenced evidence sequence/type but do not independently integrity-read every existing observation reference and validate its v1/v2 payload at the decision boundary. Sequential Recovery still validates observation events as it replays them.
+3. `core/csd/cross_episode_review.py::_build_review_snapshot()` and `_source_evidence()` send stable proposal/claim/event/observation/adapter IDs, external/source/artifact references, content digests, event sequence/time and complete source lineage into reviewer input. Existing tests only establish that `account_ref` is absent.
+4. `adapters/csd_mapping.py` copies raw/reference fields into the public Observation v2 event path. `adapters/worker_host.py` has an injected executor but no production identity-key provider, attestation verifier or Host-only CSD append capability. Legacy v1/v2 observations remain unattested/untrusted; do not infer trusted identity from their provenance fields.
+5. SurfCore v0.8.8 / DSH dsh-v0.2.2-rc.3 findings remain as recorded above: no production WorkerHost→AppContainer→Host-attestation→CSD composition; enabled extensions run in-process; Bilibili sandbox defaults to `danger-full-access` unless local config overrides (effective local setting unknown).
+
+## Immediate next work — design-only until Billing confirmation
+1. Define one transaction-aware observation evidence resolver shared by ordinary proposal evaluation, decision-history validation and decision application. It must dispatch v1/v2 by event type, resolve at the correct historical prefix, verify chronology and full event/payload integrity, and distinguish missing, wrong-type, malformed, corrupt and unattested evidence. A corrupt existing event must fail closed and must never be downgraded to “missing”. Preserve missing-evidence outcomes only for the existing legitimate `needs_more_evidence` / `rejected` semantics.
+2. Add a focused design contract clarifying that this legacy memory-path integrity fix is distinct from the future Stage 4 cross-episode preference-revision adjudicator. Do not reorder Stage 1A→1B→1C→2→3→4 for identity-bound revisions.
+3. Define a reviewer-only allowlisted DTO. Remove persistent IDs, resource references and stable digests from provider-visible input/output. Use snapshot-scoped aliases, deterministic reconstruction at the same historical boundary, and no alias-to-canonical mapping in model input/output, durable records or logs. Cross-proposal alias isolation must be proven, including the same source event reused in two proposals. Coordinate alias key/version retention with Host key custody and Recovery; do not assume positional labels alone are sufficient.
+4. After owner confirms Billing quota availability, implement the shared evidence helper and focused tests first; then implement reviewer DTO and leakage tests. Run targeted suites before the Ubuntu/Windows matrix. No unexecuted test is a pass.
+5. Only after these correctness/privacy tasks, continue Host-only v3 attestation/key custody and production Worker composition in the documented Stage 1A sequence.
+
+## Still unresolved
+- Windows SQLite `SQLITE_READONLY`: no speculative WAL/locking/retry changes. Require exact traceback, SQLite error code/name and DB/sidecar paths.
+- No real QQ/Bilibili production integration or autonomous external activity execution is established. CSD remains authoritative; Recovery must never replay external side effects.
+- PR #1 must remain Open / Draft / Unmerged, base `main`. Never merge/close/mark Ready/change base/rebase/force-push/rewrite history/sync fork without explicit authorization.
+
+## Work performed in this window
+- Re-read the four required project/design documents and re-fetched current branch/PR/Actions state.
+- Re-inspected the relevant source paths at live HEAD.
+- No source/test changes, no local test execution, no Actions dispatch/rerun, and no Billing/payment changes. This handoff refresh itself is documentation-only.
