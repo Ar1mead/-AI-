@@ -2636,3 +2636,14 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Workflow path filters include `adapters/**` and both affected test files; a source/test push would trigger the Ubuntu/Windows matrix. This audit made no source/test changes and ran no local tests.
 - Run #822's two Linux fixture failures and Windows path mismatch remain the immediate remediation targets. The Windows SQLite readonly report remains separate and unresolved; preserve WAL and `synchronous=FULL`, and do not add speculative retries, locks, or sidecar deletion.
 - No source/test edits, local tests, Actions dispatch/rerun, or PR/history operations occurred during this audit.
+
+
+## Live continuation checkpoint — 2026-11-29 (GitHub write-path capability audit)
+
+- Re-read the live PR and target files on `feature/csd-cognitive-memory-slice`. PR #1 remains Open / Draft / Unmerged, base `main`; live head at audit start: `0006f2115101a30fbb690d2c145feea230b7d6fb`.
+- Confirmed the connected GitHub app exposes `update_file` / `create_file` Contents-API actions. This means direct remote file edits are technically available; a local clone is not the only possible write path. The current execution environment still cannot resolve/reach `github.com` for a local checkout or local test execution.
+- Inspected `.github/workflows/csd-cognitive-slice.yml`: its push path filter includes `adapters/**`, `tests/test_worker_windows_handle_cleanup.py`, and `tests/test_worker_windows_launch_plan.py`; it does not include `docs/**`. Thus source/test edits pushed to the feature branch would trigger the Ubuntu/Windows matrix, while documentation-only updates are outside this workflow's push path filter.
+- Queried workflow runs for live head `0006f2115101a30fbb690d2c145feea230b7d6fb`; the connected reader returned an empty list and is documented to expose PR-triggered runs only. This is not evidence that no push runs exist or that Actions capacity is available. Billing and hosted-runner capacity remain unverified.
+- Reconfirmed the three unapplied remediation items: (1) add `ctypes.get_last_error` mocks to the two job/process cleanup failure tests; (2) compare resolved staged targets against resolved pinned targets while keeping metadata checks lexical; (3) add a module-local path-normalization regression test without patching global shared `os.path`. No production security checks may be weakened.
+- No source/test files changed, no local tests ran, no Actions dispatch/rerun occurred, and PR state/history were not altered. No test is marked passed.
+- Next safe step: after Actions billing/runner capacity is confirmed, apply the narrowly scoped three-file patch, run focused local tests where an execution environment is available, then push and verify the Ubuntu/Windows matrix. Do not use the newly discovered remote write action for workflow-matching source/test changes before capacity is confirmed.
