@@ -241,6 +241,23 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
         self.assertIsInstance(caught.exception.__cause__, OSError)
         self.assertIn("CloseHandle failed", str(caught.exception.__cause__))
 
+    def test_stop_pending_publish_failure_reports_service_failure(self):
+        api = FakeApi()
+        api.fail_status_calls = {3}
+        def body(signal, mark_running):
+            mark_running()
+            self.assertEqual(
+                api.handler(SERVICE_CONTROL_STOP, 0, None, None), 31
+            )
+            self.assertTrue(signal.wait(0))
+        with self.assertRaises(WindowsServiceError):
+            run_windows_service("QQBOTHost", body, api=api)
+        self.assertEqual(
+            [item[0] for item in api.statuses],
+            [SERVICE_START_PENDING, SERVICE_RUNNING, SERVICE_STOPPED],
+        )
+        self.assertNotEqual(api.statuses[-1][2], 0)
+
     def test_repeated_stop_is_idempotent(self):
         api = FakeApi()
         def body(signal, mark_running):
