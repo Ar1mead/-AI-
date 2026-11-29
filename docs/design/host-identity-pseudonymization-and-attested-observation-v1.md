@@ -900,3 +900,38 @@ Before any external reviewer is used with real user data:
 Add tests that serialize the complete provider input and assert it contains none of the durable IDs or identity-bearing reference values listed above, including nested claim evidence. Assert that every claim/source relationship remains resolvable through the in-memory alias map and that the provider can select only aliases from the current snapshot. Include two different proposal snapshots sharing one source event to verify the provider-visible aliases do not create a durable cross-proposal join key.
 
 No source/test changes or test execution were performed. This is a confirmed source-level projection gap; the existing account_ref-only test is insufficient evidence of full de-identification. Keep it open alongside the CSD v2 validator dispatch and Host-attestation gaps.
+
+
+## 27. Decision-history evidence validation is metadata-only at two boundaries — 2026-11-29
+
+### 27.1 Direct decision reads
+
+get_event() validates the requested decision event's own payload/envelope, then invokes _validate_decision_event_history() for decision event families. In the DECISION_EVENT branch, _validate_decision_event_history() currently:
+
+- verifies that the proposal event exists, precedes the decision and is read through get_event();
+- verifies the decision's evidence_event_ids equal the historical proposal's evidence references;
+- queries each evidence row for sequence and event_type;
+- checks that evidence precedes the decision and that its event type is an observation, except that a rejected outcome may retain disallowed-type evidence;
+- allows missing evidence only for needs_more_evidence or rejected outcomes.
+
+It does not call get_event() for each existing evidence row. Therefore it does not independently re-check the referenced observation's payload digest, canonical serialization, event envelope digest, v1/v2 schema, or observation event identity/source at this decision-read boundary.
+
+### 27.2 Projection/replay decision application
+
+_apply_decision() repeats the same pattern: it loads the expected evidence IDs from the proposal, queries only event_type for each reference, permits missing evidence for needs_more_evidence/rejected, and rejects a disallowed type for other outcomes. It does not load each existing observation through get_event() or call the authoritative v1/v2 observation validator before applying the decision projection.
+
+Sequential Recovery currently replays prior observation events through their own projection validation, which is useful, but it is not a substitute for a shared decision-boundary evidence contract. Direct decision reads and any alternate projection/replay entrypoint should not rely solely on a prior event having been validated elsewhere.
+
+### 27.3 Required shared helper
+
+Implement one helper used by both _validate_decision_event_history() and _apply_decision():
+
+1. Resolve each referenced evidence row at the decision's historical prefix and verify it precedes the decision.
+2. For every existing event, call the authoritative event read/integrity path (or an equivalent transaction-local helper that performs the same payload digest, event digest, canonical JSON, event-local schema and identity checks).
+3. Require observation v1/v2 types for outcomes that rely on observation evidence. For rejected outcomes, preserve the ability to record a wrong-type or missing reference as the reason for rejection only if the referenced existing event itself passes its own integrity/schema validation.
+4. Preserve missing-evidence outcomes for needs_more_evidence and rejected; do not silently turn a corrupt or malformed existing event into a missing-evidence case.
+5. Share the exact same rules between direct read, append validation, projection application and Recovery. Avoid duplicated validators with subtly different rules.
+
+This helper must also use the event-type-aware v1/v2 validator dispatch required by §25. A valid v2 event must not be passed to the v1-only validator.
+
+No source/test changes or tests were run. This section confirms the current source boundary; it does not claim that normal Recovery can accept a corrupt observation replay. The risk is that decision-history validation/application itself does not independently validate the referenced evidence it relies upon.
