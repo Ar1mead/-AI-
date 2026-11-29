@@ -2493,3 +2493,14 @@ After reading, verify live branch HEAD, PR #1 and latest Actions jobs. Never tru
 - 没有添加 Host CLI/service lifecycle，没有打开 CSD DB，没有生成/保存密钥，也没有改变现有运行时行为。
 - 下一步先比较 Windows SCM 直接实现、pywin32 和固定版本外部 service wrapper，检查 CPython 3.12 支持、服务身份与 service-SID ACL、stop/restart、安装升级/卸载和打包复杂度；确认后再实现最小 fail-closed Host lifecycle。
 - 当前代码测试 checkpoint 仍为 Run #828 验证的 `3b30c13f63673764c627a56741ddbe41fa0b2042`；本次 `pyproject.toml` 属于新增构建元数据，未由现有 workflow 验证。不要声称本次 Host 已经可执行或生产就绪。
+
+## 最新交接 — Windows Host Service 方案选择（2026-11-29）
+
+- Python 包元数据已添加（`pyproject.toml`），仅本地 TOML 解析验证，没有 wheel build、install 或 CI。
+- 已比较三种服务托管方式：直接 SCM + stdlib `ctypes`、pywin32、WinSW。第一阶段选择直接 SCM + `ctypes`，避免额外 Python native extension 和外部 wrapper 二进制进入 Host 信任边界。pywin32 作为后备；WinSW 作为外部包装备选。
+- 服务身份目标为专用虚拟账户 `NT SERVICE\\QQBOTHost`，不使用 LocalSystem、管理员、交互用户或共享 LocalService。需要 service-specific SID 和精确 ACL；restricted/unrestricted SID 模式还未决定。
+- DPAPI 用户范围保护（服务身份下）是优先候选；必须在 Windows 11 验证 profile 可用、服务停止/启动/重启后可解密及备份恢复。不要默认改用 machine-scope DPAPI。
+- Named Pipe 必须 explicit DACL、拒绝远程客户端、检查 PID/token/session/process identity，检查 impersonation 结果并 fail closed；单独用户 SID 不能证明对端一定是 DSH。
+- 下一步仅实现 SCM lifecycle shell：dispatcher、control handler、状态转换、优雅停止、异常退出映射、native handle cleanup 和 fake-API 单元测试。暂不连 CSD、Worker、密钥或 Named Pipe。
+- 以上为文档/官方资料审查，不是 Windows 实机验证。未安装或启动服务，未触发测试或 Actions。
+
