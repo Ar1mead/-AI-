@@ -69,6 +69,7 @@ Requirements:
 - Missing key, unknown version, unavailable secret store, malformed key material or failed verification must fail closed. Never silently generate a replacement key on startup.
 - Key material must not appear in Git, CSD payloads, logs, worker requests, exception messages, model prompts or test fixtures committed to the repository.
 - Stable pseudonyms require the same key version across restarts. Stage 1A must pin one active identity-key version and must not silently rotate it. Rotation/alias migration is a later explicit operation; a key-version change without migration would split the same platform identity into unrelated pseudonyms.
+- Retain every historical attestation-verification key version for as long as any durable event references it. Deleting an old attestation key would make direct reads/Recovery of valid historical events impossible. Back up and restore the key-version set as part of the CSD recovery plan; do not treat key rotation as deleting old keys. The identity pseudonymization key and attestation key are separately domain-derived, but their version lifecycle must be recorded explicitly.
 - The secret provider must be injectable for tests. Production key custody/backup/restore must be selected and verified before production deployment; an in-memory test provider is not a production key store.
 
 ### Canonical, purpose-separated HMAC input
@@ -153,7 +154,7 @@ No model call occurs before step 4. No pending proposal, memory acceptance, pref
 - Same key/version/purpose/platform/raw value is deterministic across provider instances/restarts using the same fixture key.
 - Same raw value under account vs actor vs resource vs source-locator purposes produces distinct pseudonyms.
 - Same raw value on QQ vs Bilibili produces distinct pseudonyms.
-- Different key versions produce different pseudonyms; unknown or unavailable versions fail closed.
+- Different key versions produce different pseudonyms; unknown or unavailable versions fail closed. A previously used attestation key version remains available for historical direct-read/Recovery verification.
 - Ambiguous delimiter/control/oversized/invalid input encodings are rejected; length-prefix encoding has no collision pairs.
 - Raw account, actor, conversation, resource, parent and URI references do not appear in serialized CSD payload, event ID, correlation ID, source, logs or diagnostics.
 - The worker's plain-SHA256 observation ID is transformed before persistence; a dictionary-test fixture demonstrates that the durable value is not the unkeyed hash.
