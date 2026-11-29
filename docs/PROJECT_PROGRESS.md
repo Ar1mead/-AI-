@@ -2647,3 +2647,7 @@ The dirty state is therefore explained by five add/add paths with different blob
 - Reconfirmed the three unapplied remediation items: (1) add `ctypes.get_last_error` mocks to the two job/process cleanup failure tests; (2) compare resolved staged targets against resolved pinned targets while keeping metadata checks lexical; (3) add a module-local path-normalization regression test without patching global shared `os.path`. No production security checks may be weakened.
 - No source/test files changed, no local tests ran, no Actions dispatch/rerun occurred, and PR state/history were not altered. No test is marked passed.
 - Next safe step: after Actions billing/runner capacity is confirmed, apply the narrowly scoped three-file patch, run focused local tests where an execution environment is available, then push and verify the Ubuntu/Windows matrix. Do not use the newly discovered remote write action for workflow-matching source/test changes before capacity is confirmed.
+
+
+### Clarification — documentation commits
+- This audit did create two documentation-only commits on the existing feature branch (one updating each project document). Therefore the branch history was extended normally; it was not rewritten. PR #1 status/settings were not changed, and no source/test files were modified.
