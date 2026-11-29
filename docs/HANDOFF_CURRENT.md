@@ -4,7 +4,7 @@
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
 **最近代码提交：** `87e26c0d62935c46b7668d0f4cec94ccf6cb3f22`（SCM 状态发布修正）  
-**最近测试提交：** `e541c054ada32b3b63c4a5871b6f3bf9a06a213e`（SCM 失败路径回归；尚未执行）  
+**最近测试提交：** `e5dac37c512e47380d877bea411aa43d9dbc4456`（SCM stop-signal 故障回归；尚未执行）  
 **最近历史 CI 基线：** Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042`（Ubuntu/Windows 均通过，各发现 663 项测试；不覆盖本轮 Host 代码）  
 **Run #828 验证的代码/CI head：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（完整矩阵通过；后续 `01963ced`、`6dc19ce` 为文档提交）  
 **分支同步说明：** Run #825 之后只有文档同步提交，未改源代码、测试或 workflow；下个窗口必须重新读取 GitHub 实时 HEAD。  
@@ -24,7 +24,7 @@
 
 **提交记录：**
 - 源码：`31bcec1d21cd8163023c6d51f6a7b8fc8944df3e`、`ebceda2b276611ecc8af3796fefe7689ecc54e90`、`87e26c0d62935c46b7668d0f4cec94ccf6cb3f22`。
-- 测试：`6f73550388ab44ba59228c0c1667668b29a357c6`、`b02e23eb228a3f1431b45470fdb76fc99dda4496`、`e072859bf951e14fb08da1d2585996495fafd152`、`b85cd7bf8f7a205f03ac358e93de78cdc60e81b8`、`e541c054ada32b3b63c4a5871b6f3bf9a06a213e`。
+- 测试：`6f73550388ab44ba59228c0c1667668b29a357c6`、`b02e23eb228a3f1431b45470fdb76fc99dda4496`、`e072859bf951e14fb08da1d2585996495fafd152`、`b85cd7bf8f7a205f03ac358e93de78cdc60e81b8`、`e541c054ada32b3b63c4a5871b6f3bf9a06a213e`、`e5dac37c512e47380d877bea411aa43d9dbc4456`。
 - 项目进度文档：`d15d0250c0cc1a1ff467564df10eb00348de33f2`。
 - Host 设计文档：`3d7f5e64910297e9f32db4217a15ba165147f744`。
 - 本交接更新将是本轮最后一次提交。
@@ -41,7 +41,7 @@
 2. 评估 runner/Billing 后再决定是否把 Host 路径纳入 workflow；不要为了验证擅自开启付费 Actions。
 3. 在可运行环境中执行 `python -m unittest tests.test_windows_service -v`（按仓库测试组织方式调整 discovery 命令），并运行完整 CPython 3.12 矩阵。
 4. 在 Windows 11 实测 callback ABI、SERVICE_STATUS 布局、安装/启动/停止/重启、virtual service account、service SID、ACL、DPAPI profile/key recovery。
-5. 继续审查 SetEvent 失败时服务主体是否可能无法唤醒；必须有明确的故障终止/有界关闭策略，不能只依赖 STOP_PENDING wait hint。
+5. 已新增 SetEvent 失败回归，但它只验证 body 自行返回时的 fail-closed 状态；如果 body 无限期阻塞于 `StopSignal.wait(None)`，信号失败仍可能让服务卡在 RUNNING。下一步优先评估将进程内 StopSignal 换成 `threading.Event`（SCM callback 与 body 位于同一 Python 进程），或实现并测试有界备用唤醒机制。不能把 ERROR_GEN_FAILURE 本身当作完整的停止机制。
 
 ## 1.5 Windows SCM 生命周期异常退出修正 — 2026-11-29
 
