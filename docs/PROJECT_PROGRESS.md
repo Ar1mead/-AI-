@@ -2772,3 +2772,11 @@ The dirty state is therefore explained by five add/add paths with different blob
 - The continuation audit and handoff were committed on the explicit feature branch. Initial progress update: `86801d96531ef3e04d28cc10535301b0fdfc2e61`; handoff update: `3cf10016ec2fb8b73f4642b25e381acb4e97ba57`.
 - The handoff update is the verified feature-branch tip at this checkpoint. PR #1 reports the same head and remains Open / Draft / Unmerged with base `main`.
 - These are documentation-only commits. They do not change the code checkpoint verified by Run #825 and do not trigger a claim of new runtime/test verification.
+
+
+## Worker DTO boundary follow-up — 2026-11-29
+
+- Audited current worker/observation contracts and recorded existing limits in Stage 1A design §16. Current protocol v4 has 1 MiB message / 512 KiB input caps, 128-character IDs, 512-character target refs, 64 warnings of up to 1,024 characters, bounded scalar result metadata, and SurfCore's 256,000-character content cap. These are transport limits, not v3 per-reference UTF-8 byte limits.
+- Static pass-through finding: `response_to_observation_result()` copies worker warnings unchanged; `WorkerHost.observe_with_metadata()` returns result metadata unchanged; coverage notes remain free-form strings. These values are not safe merely because count/length/type bounds pass. The v3 host path must discard/map worker free text to host-authored allowlisted codes and use an explicit metadata projection.
+- `WorkerHost` request_id correlation and adapter/platform/target matching are not host proof. Caller request_id cannot replace the host-generated nonce or MAC.
+- No runtime/test files changed and no tests ran. See design §16 for the exact follow-up contract and sentinel-string test matrix.
