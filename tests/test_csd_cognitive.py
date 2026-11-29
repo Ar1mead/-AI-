@@ -750,5 +750,29 @@ class CognitiveMemoryStoreTests(unittest.TestCase):
         )
 
 
+    def test_proposal_evaluation_integrity_reads_corrupt_observation_evidence(self):
+        self.seed_pending()
+        self.store._db.execute("DROP TRIGGER events_no_update")
+        self.store._db.execute(
+            "UPDATE events SET event_digest='tampered' WHERE event_id=?",
+            ("evt-observation-1",),
+        )
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.evaluate_proposal("proposal-synthetic-1")
+
+    def test_decision_history_integrity_reads_corrupt_observation_evidence(self):
+        self.seed_pending()
+        result = self.store.evaluate_proposal("proposal-synthetic-1")
+        self.assertEqual(result["status"], "accepted")
+
+        self.store._db.execute("DROP TRIGGER events_no_update")
+        self.store._db.execute(
+            "UPDATE events SET event_digest='tampered' WHERE event_id=?",
+            ("evt-observation-1",),
+        )
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_event(result["decision_event_id"])
+
+
 if __name__ == "__main__":
     unittest.main()

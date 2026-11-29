@@ -350,5 +350,35 @@ class CSDObservationV2Tests(unittest.TestCase):
         )
 
 
+    def test_ordinary_memory_v2_proposal_fails_closed_on_corrupt_evidence(self):
+        event = observation_evidence_to_csd_event(self.evidence(complete=True))
+        self.store.submit_event(event)
+        proposal = CognitiveEvent(
+            event_id="evt-corrupt-v2-proposal",
+            occurred_at="2026-11-16T10:00:03+00:00",
+            correlation_id="corrupt-v2-proposal",
+            event_type=PROPOSAL_EVENT,
+            source="test.corrupt-v2-proposal",
+            payload={
+                "proposal_id": "ordinary-memory-from-corrupt-v2",
+                "memory_kind": "episodic_candidate",
+                "candidate_content": "A silver leaf rested on a windowsill.",
+                "evidence_event_ids": [event.event_id],
+                "origin": {"component": "test.corrupt-v2-proposal", "version": "0.1"},
+                "uncertainty": {"label": "fixture_only", "confidence": None},
+                "based_on": {"state_version": 0},
+                "operation": "create",
+            },
+        )
+        self.store.submit_event(proposal)
+        self.store._db.execute("DROP TRIGGER events_no_update")
+        self.store._db.execute(
+            "UPDATE events SET event_digest='tampered' WHERE event_id=?",
+            (event.event_id,),
+        )
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.evaluate_proposal("ordinary-memory-from-corrupt-v2")
+
+
 if __name__ == "__main__":
     unittest.main()
