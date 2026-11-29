@@ -2742,3 +2742,14 @@ The dirty state is therefore explained by five add/add paths with different blob
 - No runtime or test files changed; no tests ran. All new gaps are recorded as unimplemented requirements, not fixed behavior.
 
 **Repository safety note:** One documentation write in this turn initially omitted the explicit feature-branch argument and created the new design file on main. It was immediately removed with a normal delete commit (no force-push/history rewrite); main's file tree is restored for that path. The full section 15 content was then committed to the intended feature branch. Verify both branch refs and the main path before further work.
+
+
+## Window handoff checkpoint — 2026-11-29 (documentation sync)
+
+- Re-read the live feature-branch progress ledger, current handoff, and Stage 1A design contract. Live branch ref is `d191b09050481ea78b1614de324a8cdcad804956`; this agrees with the latest handoff checkpoint.
+- PR #1 remains Open / Draft / Unmerged, base `main`, head `feature/csd-cognitive-memory-slice`. Preserve this state; do not merge, close, mark ready, retarget, rebase, force-push or rewrite history.
+- Verified that the Stage 1A design document exists on the feature branch and is absent from `main` (GitHub contents API returned 404 on `main`). This confirms the previously documented accidental main-branch file was removed; no history rewrite was performed.
+- The latest implementation checkpoint remains the code/test checkpoint recorded above; subsequent work in this audit was documentation-only. No runtime source, tests or workflow files were changed, and no tests were run. Do not mark any unexecuted test as passed.
+- Carry forward the confirmed unresolved findings: (1) ordinary proposal evaluation dispatches v2 observation evidence to the v1 exact-shape validator; (2) accepted-decision history validation contains SQL-only event-type/chronology checks that must resolve and verify present observation evidence; (3) cross-episode review must expose only host-approved non-identifying metadata, never identity or locator pseudonyms.
+- CI gate remains unchanged: around 2026-12-02, re-check Actions included usage and hosted-runner allocation before any runtime/test push or workflow rerun. Until capacity is verified, continue documentation/static review only. Documentation-only changes are allowed.
+- Windows SQLite `SQLITE_READONLY` remains a separate unresolved local report. Do not alter WAL, `synchronous=FULL`, locking, retry or sidecar behavior without the exact traceback, SQLite error code/name and database/sidecar path/metadata.
