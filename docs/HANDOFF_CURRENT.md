@@ -2504,3 +2504,15 @@ After reading, verify live branch HEAD, PR #1 and latest Actions jobs. Never tru
 - 下一步仅实现 SCM lifecycle shell：dispatcher、control handler、状态转换、优雅停止、异常退出映射、native handle cleanup 和 fake-API 单元测试。暂不连 CSD、Worker、密钥或 Named Pipe。
 - 以上为文档/官方资料审查，不是 Windows 实机验证。未安装或启动服务，未触发测试或 Actions。
 
+
+
+## 最新交接 — Windows SCM 生命周期壳已添加（2026-11-29）
+
+- 新增 `qqbot_host/__init__.py`，`pyproject.toml` 已包含 `qqbot_host*` 包。
+- 新增 `qqbot_host/windows_service.py`：直接通过标准库 ctypes 调用 SCM dispatcher、注册 control handler、报告 START_PENDING/RUNNING/STOP_PENDING/STOPPED、处理 STOP/SHUTDOWN/INTERROGATE、创建 stop event 并清理 native handle。
+- 服务 body 必须先初始化资源，再调用 `mark_running`，之后等待 stop signal 并关闭自己持有的资源。20 秒 STOP_PENDING wait hint 只是 SCM 状态提示，不是代码强制的 shutdown timeout；后续 Host composition 必须实现有界关闭和必要的 checkpoint。
+- 新增 `tests/test_windows_service.py` 六个 fake-SCM 测试用例。一个临时本地 harness（镜像相同生命周期逻辑）在 Python 3.13.5 下通过 6 项；但本轮没有在完整仓库 checkout 上执行已提交测试文件，也没有 Windows 原生 SCM 验证。
+- 没有安装/启动服务，没有服务账户、service SID、ACL、DPAPI 或 named pipe 实测。没有 CSD、Worker、密钥或 Reviewer alias 生产连接。当前只有生命周期壳，不是可运行的生产 Host。
+- 没有改 workflow path filters，也没有触发 hosted Actions。新文件未纳入现有 workflow 的触发路径，因此新测试不能标记为 CI 通过。
+- 下一步：先审查 SCM 绑定和失败路径，在完整 checkout + Python 3.12 执行已提交测试；随后在 runner/billing 允许时再增加 Windows workflow，最终在 Windows 11 用专用虚拟服务账户验证安装、启动、停止、重启、service SID ACL 和 profile/DPAPI 行为。
+
