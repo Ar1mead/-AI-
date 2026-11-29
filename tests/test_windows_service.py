@@ -251,17 +251,34 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
     def test_woken_body_waits_for_stop_callback_state_publication(self):
         api = FakeApi()
         body_returned = threading.Event()
+        main_lock_attempted = threading.Event()
         callback_threads = []
+        real_rlock = threading.RLock
+        main_thread_id = threading.get_ident()
+
+        class TrackingLock:
+            def __init__(self):
+                self._inner = real_rlock()
+
+            def __enter__(self):
+                if (
+                    threading.get_ident() == main_thread_id
+                    and body_returned.is_set()
+                ):
+                    main_lock_attempted.set()
+                self._inner.acquire()
+                return self
+
+            def __exit__(self, exc_type, exc, traceback):
+                self._inner.release()
 
         class PausingSignal:
             def set(self):
                 api.signal.set()
                 if not body_returned.wait(2):
                     raise AssertionError("service body was not woken")
-                # Keep the callback inside the lifecycle lock briefly after
-                # waking the body. The body must not inspect stop_requested
-                # until this callback has published the STOP transition.
-                time.sleep(0.05)
+                if not main_lock_attempted.wait(2):
+                    raise AssertionError("service main did not reach lifecycle lock")
 
             def wait(self, timeout=None):
                 return api.signal.wait(timeout)
@@ -278,7 +295,9 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
             self.assertTrue(signal.wait(2))
             body_returned.set()
 
-        self.assertEqual(run_windows_service("QQBOTHost", body, api=api), 0)
+        with patch("qqbot_host.windows_service.threading.RLock", TrackingLock):
+            self.assertEqual(run_windows_service("QQBOTHost", body, api=api), 0)
+
         callback_threads[0].join(2)
         self.assertFalse(callback_threads[0].is_alive())
         self.assertEqual(
