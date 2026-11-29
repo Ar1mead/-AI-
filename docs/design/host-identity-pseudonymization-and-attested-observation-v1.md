@@ -1153,9 +1153,9 @@ Use user-scope DPAPI under the dedicated service identity as the leading candida
 - Do not perform privileged Host work under an unvalidated caller context. Keep the Host's own service token for controlled resource access only after the request is authorized.
 - The request remains one typed, bounded observation operation; no generic RPC, signer, arbitrary path, SQL or adapter-dispatch API.
 
-### 32.5 Implementation gate
+### 32.5 Implementation gate — initial shell added in §33
 
-Implement only the SCM lifecycle shell first: service entrypoint, control handler, pending/running/stopping/stopped status transitions, bounded graceful stop, exception-to-service-failure mapping, callback lifetime safety and native-handle cleanup. No CSD connection, Worker launch, key provisioning or named pipe is added in this slice. Add deterministic fake-API unit tests; Windows 11 service install/start/stop/restart and identity/ACL/DPAPI tests remain a separate required integration gate.
+The initial SCM lifecycle shell, status transitions, STOP/SHUTDOWN/INTERROGATE handling, fakeable native API boundary, and native stop-event cleanup have been added in `qqbot_host/windows_service.py`; six focused cases are present in `tests/test_windows_service.py`. A temporary local mirror passed six fake-API cases, but the committed test module has not yet been executed from a full checkout. No real Windows SCM or callback ABI validation has occurred. The 20-second STOP_PENDING wait hint is not a hard timeout; the future Host body must enforce bounded shutdown. CSD, Worker, keys, installer and Named Pipe remain unconnected. Windows 11 service identity/ACL/DPAPI integration remains mandatory.
 
 ### 32.6 Evidence and limitations
 
