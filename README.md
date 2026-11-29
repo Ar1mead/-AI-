@@ -22,6 +22,10 @@ The runtime, model, and platform adapters are replaceable infrastructure. The lo
 - `docs/` — architecture, specifications, and technical decisions.
 - `tests/` — automated tests.
 
+## Python package metadata
+
+The repository now includes a minimal `pyproject.toml` for installing the existing `core` and `adapters` Python packages on CPython 3.12.x. It does not yet install or start a Windows service, create Host keys, or expose a production Host command. Those capabilities remain separate implementation gates.
+
 ## Current phase
 
 1. Define the persistent-individual runtime model and module ownership.
