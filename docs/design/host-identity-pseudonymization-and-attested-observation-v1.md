@@ -1209,3 +1209,12 @@ These tests have not been executed in a full CPython 3.12 checkout, and no nativ
 
 A regression now covers the handler returning `ERROR_GEN_FAILURE` when stop-signal `set()` fails, and verifies that a service body which independently returns is eventually reported as failed (test commit `e5dac37c512e47380d877bea411aa43d9dbc4456`). This is not proof that an indefinitely blocked `StopSignal.wait(None)` can recover after the signal primitive itself fails. In that case the service may remain in RUNNING because no wake-up was delivered. Before production use, reconsider using a process-local `threading.Event` (the SCM callback and service body run in the same Python process) or define and test an explicit bounded fallback. Do not treat ERROR_GEN_FAILURE alone as a complete shutdown mechanism.
 
+
+### 33.3 Stop notification uses process-local threading.Event — 2026-11-29
+
+The SCM callback and service body run in the same Python process, so a Win32 kernel event was unnecessary. The stop signal is now a `threading.Event`; the SCM wrapper no longer binds Kernel32 CreateEvent/SetEvent/WaitForSingleObject/CloseHandle. This removes native event handle ownership and the failure mode where SetEvent could fail while the service body remains blocked indefinitely on that event.
+
+The focused fake-SCM suite was rewritten around the new boundary and now includes a cross-thread waiter test proving that the control callback wakes a waiting service-body thread. Source commits: `1a85ebe901fee8dd8b9b3ea7429b8a230cfe2d57`, `8fb307c09f49a420b652d07bfc0c4333175780b0`; test commit: `b6407156779ad19b40993f561cbf5b7f2c54a030`.
+
+The 14 focused tests have not yet been executed in a complete CPython 3.12 checkout. No native Windows SCM/ABI test or hosted CI run has occurred. This simplifies only the in-process stop notification; it does not validate SCM callback ABI, service identity, ACL, DPAPI, or production Host composition.
+
