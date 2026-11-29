@@ -1730,3 +1730,21 @@ The dirty state is therefore explained by five add/add paths with different blob
 
 ### Next-window instruction
 Re-read `docs/PROJECT_PROGRESS.md` and this handoff, then verify live branch HEAD and PR #1 before work. If the Billing gate has not yet arrived or cannot be verified, continue static design review only. Once capacity is confirmed, implement Stage 1A in small, testable commits, first running focused identity/host-attestation/CSD suites and then the full Ubuntu/Windows matrix. Keep PR #1 Open / Draft / Unmerged with base `main` throughout.
+
+
+## Stage 1A threat-model refinement checkpoint — 2026-11-29
+
+Latest design refinement is in `docs/design/host-identity-pseudonymization-and-attested-observation-v1.md`, section 12. The old SHA in design section 2 was corrected: findings refer to runtime-code snapshot `870e049833f6f5ffad26e44547acea3326edb5f4`; subsequent commits through this handoff checkpoint are documentation-only.
+
+New requirements that MUST be carried into implementation:
+1. `ObservationRequest.request_id` is caller-controlled, not host proof. Host creates a fresh >=128-bit CSPRNG nonce after choosing the registered manifest and binds it with target/operation context. Exact signed retry is idempotent; a different event may not reuse the nonce. Enforce nonce uniqueness durably and recheck it during Recovery.
+2. Raw target/request values and worker DTO references are transient only. Never send them to model context or logs/telemetry/diagnostics. Worker free-form warnings/error details may echo identifiers; discard or map to allowlisted host error codes. Construct v3 payload from an explicit post-transformation allowlist.
+3. Validate opaque refs before HMAC using exact UTF-8, per-field byte bounds, reject NUL/control and blank values, and do not Unicode-normalize. HMAC the complete source URI as an opaque locator; do not attempt partial URL rewriting.
+4. Separate identity pseudonymization and attestation capabilities and keys. Use fixed versioned domain-separated HMAC-SHA-256 derivation labels, independent key IDs/versions, pinned active versions, historical attestation key lookup, constant-time MAC compare and explicit backup/restore requirements. No raw key bytes leave providers.
+5. Canonical attestation format needs explicit envelope/canonicalization version, deterministic serialization, strict payload types, validated algorithm/key metadata and binding of all event fields + host-selected manifest/platform/operation + host nonce + complete pseudonymized payload.
+6. Host chooses adapter ID/version/platform/capability from the registered manifest; worker-returned labels are never authoritative. Existing DTO/v2 behavior remains unchanged. Object deletion is not secure memory erasure.
+7. Schema prefix checks are not proof; MAC verification remains mandatory on append, direct read, duplicate path and Recovery. Exact retry is idempotent, changed event with reused nonce is rejected.
+
+Do NOT start runtime/test changes until the previously agreed Billing/hosted-runner capacity check around 2026-12-02 is performed. Continue documentation/static review only until then. This refinement changed only design/progress/handoff Markdown; no tests ran and no test status changed. Windows SQLite SQLITE_READONLY remains an independent unresolved report; do not make speculative WAL/locking/retry changes.
+
+Next safe work: perform a consistency review of section 12 against every v3 integration point in section 10 and the event-store transaction/Recovery flow; write a short typed-contract checklist (nonce ledger schema, envelope serialization, key-provider APIs, field bounds) without implementation. At the capacity gate, recheck live branch HEAD, PR #1 and Billing; then implement in small commits and run focused + full Ubuntu/Windows suites.
