@@ -2702,3 +2702,14 @@ The dirty state is therefore explained by five add/add paths with different blob
 - CI/billing gate remains in force: source/test changes under `adapters/**`, `core/csd/**`, or configured test paths trigger the Ubuntu/Windows workflow. Do not push those changes or dispatch/rerun until the agreed 2026-12-02 Billing/runner-capacity check. Documentation-only changes are outside this workflow's path filters.
 - No runtime source, tests, or workflow were changed and no tests were run in this preflight. No test status is newly claimed. Windows SQLite `SQLITE_READONLY` remains a separate unresolved local-environment report; do not alter WAL/`synchronous=FULL` or add speculative retry/locking changes.
 - Live branch ref at preflight: `870e049833f6f5ffad26e44547acea3326edb5f4`. Run #825 remains the verified code checkpoint (`bf1d1010e3352a8dcecefd34e474523aab78cb2f`; Ubuntu 655 tests, skipped 21; Windows 655 tests, skipped 6). Later commits through the current head are documentation-only.
+
+
+## Stage 1A threat-model refinement — 2026-11-29
+
+- Re-reviewed the design against live `ObservationRequest`, `ObservationEvidence`, `WorkerHost`, SurfCore mapping and CSD v2 conversion code. The design's old reviewed SHA was stale; corrected it to the runtime-code snapshot `870e049833f6f5ffad26e44547acea3326edb5f4` (later branch commits in this checkpoint are docs-only).
+- Added design section 12 clarifying that caller-supplied `request_id` is not host proof; host must generate a CSPRNG nonce, bind it to the registered manifest/target, and durably reject nonce reuse by a different event while retaining exact-envelope idempotent retry.
+- Added pre-ingestion data-flow requirements: raw target/request references and URI locators must not enter prompts, logs, telemetry, diagnostics or event metadata; worker free-form warnings/errors must not be copied verbatim; v3 payload must be allowlist-constructed after transformation.
+- Added bounded exact-UTF-8 validation, NUL/control rejection and per-field byte limits for opaque references; clarified complete URI locators are HMACed as opaque strings and arbitrary content remains unsanitized/untrusted.
+- Split the previously ambiguous key-provider sketch into narrow identity and attestation capabilities, specified versioned domain-separated HMAC key derivation, independent key IDs/versions, exact historical-key verification, constant-time MAC comparison, canonicalization/envelope versioning and backup/restore consequences.
+- Clarified that the host selects manifest identity/version/platform/capability, not worker-returned labels; legacy DTO/v2 semantics remain unchanged; raw object deletion is not secure memory erasure.
+- This is documentation/design refinement only. No runtime source, tests or workflow changed; no test was run and no new test is claimed passed. CI/billing gate (around 2026-12-02) remains in force. Windows SQLite SQLITE_READONLY remains separate and unresolved.
