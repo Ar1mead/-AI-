@@ -1980,3 +1980,49 @@ Continue directly; do not restart project discovery or redesign the project from
 - Continue autonomously unless a real user decision or missing local evidence blocks the work.
 - Fix confirmed hidden defects before expanding features.
 - Keep the final product goal intact: persistent experiences, revisable beliefs/preferences/goals, self-directed activity/no-op, identity continuity, and governed QQ/Bilibili interaction—not a conventional chatbot or memory add-on.
+
+
+# 2026-11-29 — Worker production execution-chain audit result
+
+## Live baseline and repository state
+
+- Audit started from branch `feature/csd-cognitive-memory-slice`, live HEAD `414a2633307bfcc9d90db520181460798b027924`; PR #1 head matched.
+- PR #1 remains Open / Draft / Unmerged, base `main`, head `feature/csd-cognitive-memory-slice`. Preserve all prior prohibitions: no merge/close, no Ready conversion, no base change, no rebase, no force-push/history rewrite, no sync fork.
+- The current tree contains 169 tracked paths. It has adapter/worker/CSD libraries, tests and design docs, but no DSH/SurfCore application entrypoint, plugin loader, runtime composition root, concrete WorkerExecutor or executor factory.
+
+## Worker call-chain findings
+
+- `ObservationAdapterRegistry` is an in-process dispatcher and explicitly not a process sandbox.
+- `WorkerBackedObservationAdapter` requires an already-created WorkerHost.
+- `WorkerHost` requires an injected WorkerExecutor; it does not create a process. Its protocol/request validation is exercised with FakeWorkerExecutor in tests.
+- `worker_entrypoint.py` is the fixed child dispatch program, not a launcher.
+- Windows modules contain useful low-level primitives (verified runtime bundle, explicit environment, AppContainer profile/empty capabilities, ACLs, Job Object, stdio pipes, suspended CreateProcessW, bounded stdio supervision). But no repository component assembles these into a production WorkerExecutor and injects it into WorkerHost.
+- Production process creator, Windows executor selection, actual AppContainer token/ACL/handle state and external DSH/SurfCore composition are unverified. Do not describe production execution as isolated.
+
+## Five security answers
+
+1. **Production isolated process?** Not proven. The low-level CreateProcessW helper exists but no production caller/composition root exists in this repository.
+2. **Production Windows executor?** Not present. No concrete WorkerExecutor/factory; tests use a fake.
+3. **Worker key access?** No identity HMAC provider, Ed25519 signer, keyring or secret storage exists yet. The environment allowlist rejects unknown variables and the low-level launcher explicitly inherits only stdio handles; AppContainer supports an empty capability set. These component controls do not prove external runtime reachability.
+4. **WorkerResponse direct CSD bypass?** No direct production WorkerResponse-to-CSD call path exists. But public CognitiveMemoryStore.submit_event() accepts observation v1/v2 without Host attestation; observation_evidence_to_csd_event() can create a v2 event. Other in-process code with a store reference can bypass WorkerHost and submit v1/v2. This is a Host provenance gap, not evidence that the child process has a CSD handle.
+5. **warnings / metadata / coverage?** Warnings are forwarded unchanged into ObservationResult but not mapped to CSD; detailed result_metadata is returned unchanged by WorkerHost.observe_with_metadata(), while ordinary observe() drops it; coverage.notes are copied through protocol and mapping into v2 CSD payload and can be durably persisted as arbitrary strings. V2 also stores raw structured references and is not pseudonymized.
+
+Full audit and table are in design §23. No code/test files were changed and no tests were executed.
+
+## Actions and Billing gate
+
+- Latest run #825 passed the full Ubuntu/Windows matrix on historical code head `bf1d1010e3352a8dcecefd34e474523aab78cb2f`. Both jobs allocated real hosted runners (IDs 1000001485 Ubuntu and 1000001484 Windows); all listed test steps passed.
+- This is not a test of current documentation-only HEAD `414a263...` or production DSH/SurfCore wiring.
+- Account-level Billing usage could not be read through the available repository integration. Runner allocation is proven for Run #825; current quota/billing balance and future availability are not. Do not dispatch/rerun or change code/test paths until the user rechecks Billing. No payment method or paid usage without explicit consent.
+- The workflow path filters exclude docs; the current documentation-only updates do not touch workflow-triggered paths. No manual Actions dispatch/rerun was made.
+
+## Next window — exact next tasks
+
+1. Obtain the actual DSH/SurfCore composition source or a local runtime trace showing the adapter factory, executor construction and process launch. Do not invent this missing integration layer from the repository's component tests.
+2. Design a narrow trusted Host composition root that owns adapter registration, concrete Windows executor selection, response validation, pseudonymization/signing and the only CSD v3 attested append capability.
+3. Decide explicitly how public observation v1/v2 submission is constrained as legacy/unattested; add regression tests proving no untrusted WorkerResponse or arbitrary in-process adapter can bypass the intended Host gate.
+4. Add sentinel tests showing worker warnings, result_metadata and free-form coverage notes cannot leak into v3 durable/reviewer/model context. Keep coverage notes out of v3 unless mapped to a Host-authored allowlist.
+5. Only after the integration boundary is grounded, select/pin maintained Ed25519 dependency and design Windows DPAPI/Credential Manager custody. No handwritten Ed25519 and no HMAC fallback.
+6. Recheck Billing page before any code/test changes that trigger Actions. Runner success does not prove included compute balance.
+
+Remember unresolved items: ordinary v2 proposal validator dispatch bug; semantic observation validation in decision history and _apply_decision replay; v3 reviewer snapshot-local alias/allowlist work; Windows SQLite SQLITE_READONLY root cause (do not alter WAL/synchronous/retry without full traceback/error/path).
