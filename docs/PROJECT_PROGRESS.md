@@ -3071,3 +3071,24 @@ No source/test changes or tests were performed in this audit.
 - get_event() already dispatches v1/v2 via _validate_event_local_shape(). evaluate_proposal() then redundantly calls v1-only _validate_observation() for both, creating the v2 false-rejection risk.
 - Recovery validates earlier events at their own replay boundary; do not describe this as Recovery wholly skipping observation validation. The inconsistency is at proposal/decision reference boundaries.
 - Required tests: valid v1/v2, missing semantics, clean wrong-type, corrupt wrong-type, corrupt observation, future chronology, and foreign/non-transactional connection rejection. No tests have run for these cases.
+
+
+## Actions billing applicability correction — 2026-11-29
+
+A review of the live repository visibility, workflow configuration, Run #825 job payloads, and current GitHub billing documentation corrects the earlier assumption that the exhausted GitHub Free included compute necessarily blocks this repository's standard Actions jobs.
+
+- GitHub currently reports Ar1mead/QQBOT as **public**. The active workflow uses only the standard ubuntu-latest and windows-latest labels; it does not request larger runners.
+- GitHub's current billing documentation states that standard GitHub-hosted runners in public repositories are free and do not consume the account's included compute usage. The private/internal repository quota rule does not apply to these jobs. This is conditional on the repository remaining public and the workflow continuing to use standard runners.
+- Run #825 (ID 46250850820, 2026-11-29 10:08:49Z) independently confirms real runner allocation: Windows runner ID 1000001484 and Ubuntu runner ID 1000001485. Both jobs completed all 52 steps successfully, including the full test-discovery step. The recorded discovery count was 655 tests per OS (Ubuntu skipped 21; Windows skipped 6).
+- Run #825 tested code commit bf1d1010e3352a8dcecefd34e474523aab78cb2f. A GitHub compare from that commit to live branch HEAD 139296860ac754b17d22dd927e235d444f3b5b78 shows 92 commits and exactly four changed paths, all documentation files. No source or test path changed in that range, so the current source/test tree is the same code tree that Run #825 tested.
+- Therefore, the earlier 2026-12-02 included-compute reset check is **not a prerequisite for this workflow's standard public-repository runner jobs**. That gate is superseded for the current public/standard-runner configuration. Reassess before any change that makes the repository private, selects a larger runner, adds billable services, or materially increases paid storage use. No payment method, billing setting, repository visibility, or runner type was changed.
+- Runs #823 and #824 did fail on earlier code revisions; #825 is the later successful full matrix and supersedes those failures as the latest verification of the code tree. It does not verify any source changes made after bf1d101; none exist in the compared range.
+
+### Current implementation work unlocked
+
+The Actions compute quota is no longer a reason to defer the already-defined code/test work under the current public-repository configuration. The next implementation order remains:
+1. Shared CSD evidence resolver: same active transaction/snapshot, integrity-read every existing referenced event before type classification, preserve missing and clean wrong-type semantics, and remove the redundant v1-only validation after the existing v1/v2 dispatcher.
+2. Focused resolver regressions for v1/v2, missing, clean wrong-type, corrupt wrong-type, corrupt observations, future sequence, and connection/transaction ownership.
+3. Reviewer DTO allowlisted projection and snapshot-scoped opaque aliases, followed by recursive leak and cross-proposal unlinkability tests.
+
+This section records verification evidence and changes the old billing gate; it does not claim that the new resolver or reviewer DTO has been implemented or tested. The Windows SQLITE_READONLY diagnosis remains a separate unresolved issue and must not be changed speculatively.
