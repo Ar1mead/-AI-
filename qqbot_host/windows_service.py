@@ -198,12 +198,17 @@ def run_windows_service(
             status_handle = api.register_handler(service_name, handler_callback)
             publish(SERVICE_START_PENDING, checkpoint=1, wait_hint=STOP_WAIT_HINT_MS)
             service_body(signal, mark_running)
-            if not running_marked:
-                raise WindowsServiceError("service_body returned before marking the service RUNNING")
-            if not stop_requested:
-                raise WindowsServiceError(
-                    "service_body returned without a STOP or SHUTDOWN request"
-                )
+            # The STOP callback sets the signal before it finishes publishing
+            # stop_requested and SERVICE_STOP_PENDING. Reacquire the same lock
+            # before inspecting lifecycle flags so a woken body cannot observe
+            # the intermediate state and report a false unexpected exit.
+            with lock:
+                if not running_marked:
+                    raise WindowsServiceError("service_body returned before marking the service RUNNING")
+                if not stop_requested:
+                    raise WindowsServiceError(
+                        "service_body returned without a STOP or SHUTDOWN request"
+                    )
         except BaseException as exc:
             callback_errors.append(exc)
         finally:
