@@ -92,12 +92,15 @@ class WindowsWorkerLaunchPlanTests(unittest.TestCase):
             )
             self.assertEqual(plan.dispatch_key, "surfcore_qq_batch")
             self.assertEqual(plan.manifest_sha256, staged.trusted_manifest_sha256)
-            self.assertEqual(plan.application_path, staged.interpreter_path)
+            self.assertEqual(plan.application_path, os.path.realpath(staged.interpreter_path))
             self.assertEqual(plan.arguments, (
-                "-I", "-S", "-B", staged.entrypoint_path,
+                "-I", "-S", "-B", os.path.realpath(staged.entrypoint_path),
                 "--dispatch-key", "surfcore_qq_batch",
             ))
-            self.assertEqual(plan.current_directory, os.path.dirname(staged.entrypoint_path))
+            self.assertEqual(
+                plan.current_directory,
+                os.path.dirname(os.path.realpath(staged.entrypoint_path)),
+            )
 
     def test_path_normalization_uses_module_local_proxy_without_mutating_global_os_path(self):
         with tempfile.TemporaryDirectory() as root:

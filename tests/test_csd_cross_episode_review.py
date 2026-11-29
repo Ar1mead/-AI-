@@ -331,9 +331,9 @@ class CrossEpisodeReviewPipelineTests(unittest.TestCase):
         artifact = pipeline.review_proposal("review-cross-episode-proposal")
         recorded = pipeline.record_review(artifact)
         row = self.store._db.execute(
-            "SELECT occurred_at,received_at,correlation_id,event_type,source,"
-            "payload_ref,payload_json FROM events e "
-            "JOIN payloads p ON p.payload_ref=e.payload_ref WHERE event_id=?",
+            "SELECT e.occurred_at,e.received_at,e.correlation_id,e.event_type,e.source,"
+            "e.payload_ref,p.payload_json FROM events e "
+            "JOIN payloads p ON p.payload_ref=e.payload_ref WHERE e.event_id=?",
             (recorded["event_id"],),
         ).fetchone()
         payload = json.loads(row["payload_json"])
