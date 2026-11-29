@@ -264,3 +264,39 @@ The following requirements close ambiguities found by reviewing the actual reque
 - No arbitrary-content sanitization, locator vault, account linking, subject resolution, preference changes, goal changes, or outbound platform action is introduced by these clarifications.
 
 **Implementation readiness note:** Stage 1A is still design-only. Before coding, turn the limits, envelope canonicalization, key derivation labels, nonce uniqueness storage and host-only capability construction into explicit typed contracts and focused tests. Do not relax the CI/billing gate recorded in the current handoff.
+
+
+## 13. CSD event-store integration review — 2026-11-29
+
+A second static pass followed the actual append, duplicate, direct-read and Recovery control flow in `core/csd/cognitive.py`. The following wiring details are mandatory; the section 10 checklist remains the exhaustive event-family inventory.
+
+### 13.1 Keep public validation and host authority separate
+
+- Current `submit_event()` calls `_validate_event(event)` and then `_append_event(..., internal=False)`. Do not make v3 public by adding it to the generic public event allowlist or by trusting the existing `internal` boolean.
+- Add an explicit host-ingestion capability/facade whose construction is controlled by the trusted host composition root. Its append method must accept only a host-created, already-pseudonymized and attested envelope and must invoke the injected verifier inside the same CSD write transaction before insertion.
+- Prefer a dedicated capability type/token that is not passed to adapters or workers. The capability object is in-process defense-in-depth, not a sandbox against hostile code executing inside the host interpreter. The MAC remains the durable trust proof.
+- The CSD store must receive a narrow verifier interface at construction. It must not receive signer methods or key bytes. The host signer should not be reachable from the worker-facing adapter interface.
+- The generic event validator must continue to reject v3 through public submission. A distinct internal validation branch may validate schema, but must require an explicit verified-host context/capability; a boolean such as `internal=True` alone must never authorize v3.
+
+### 13.2 One event-local attestation verifier across all trust paths
+
+- Current `_validate_event_local_shape` is called by `get_event` and duplicate acknowledgement. Recovery separately iterates the immutable stream, validates canonical event JSON with `_validate_event`, then rebuilds projections. These are distinct code paths.
+- Extract one version-specific v3 validator that checks schema, pseudonym reference format/purpose/platform/key version, canonical envelope and attestation. Call it from: host append transaction; `_validate_event_local_shape` for direct reads and duplicate acknowledgement; and Recovery's per-event validation loop.
+- Recovery must not infer trust from `source`, event ID, an `internal` flag reconstructed from durable strings, or ordinary SHA-256 payload/event digests. Those digests detect accidental inconsistency; only the injected MAC verifier establishes host origin.
+- Existing proposal/evidence readers call `get_event` for referenced observations. Once v3 is accepted as an evidence family, ensure those paths therefore reach the same attestation verifier rather than validating only the event-type string.
+- Keep event-family allowlists, projection dispatch and evidence validators version-aware. Avoid broad replacement of v2 validator calls with a permissive union validator.
+
+### 13.3 Durable nonce uniqueness and transaction ordering
+
+- The append transaction should validate the incoming candidate's canonical schema and MAC before either insertion or duplicate acknowledgement. For an existing event ID, validate the stored event's MAC first, then compare immutable envelope/payload for exact idempotency.
+- For a new event ID, check the host nonce against prior v3 events inside the same `BEGIN IMMEDIATE` transaction (or a dedicated table with a unique constraint in the same transaction). Reject reuse for a different event. Exact same event ID + exact same attested envelope is the only allowed retry.
+- Recovery must rebuild/check the nonce uniqueness invariant over the authoritative event stream, not trust a derived projection or process-local cache. If a dedicated nonce ledger is introduced, it must be rebuildable from signed event history and consistency-checked.
+- Do not rely on a process-local "seen nonce" set: multiple host processes/restarts and concurrent append attempts must remain safe.
+
+### 13.4 Projection and migration compatibility
+
+- Schema migration must be additive and transactional. Existing database schema v6 and v1/v2 event history remain valid; no migration may rewrite old event payloads, event IDs, source strings or digests to make them look attested.
+- Projection rebuild must treat v3 as an observation only after MAC validation, and must not invoke signer, adapter, model, network or platform code. Recovery uses verifier-only capability and the historical key resolver.
+- Direct reads of v3 must fail closed if the verifier or historical key is unavailable. Legacy v1/v2 direct reads must retain their existing behavior and must be explicitly classified as legacy/unattested, not upgraded by inference.
+
+**Static review result:** the existing code has a clean central append transaction and a shared local-shape path for reads/duplicates, but Recovery has a separate validation loop. The implementation must explicitly wire the same v3 verifier into all three locations. No source code or tests were changed in this review.
