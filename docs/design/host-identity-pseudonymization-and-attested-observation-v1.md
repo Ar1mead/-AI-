@@ -1183,3 +1183,13 @@ This is a source/documentation-based selection, not a Windows runtime verificati
 - No real Windows SCM/native callback ABI, service identity, virtual account, service SID mode, ACL, DPAPI profile, installer, named pipe, CSD connection, Worker launch or key provider was implemented or tested. No production Host composition root or CLI exists.
 - Existing workflow path filters were not changed and no hosted Actions run was triggered; these new test/source paths are not yet CI-covered.
 - Next: review failure/cleanup edge cases and execute the committed tests under Python 3.12 in a full checkout. Only then add Windows-specific CI and validate install/start/stop/restart, service identity and ACL behavior on Windows 11 before connecting any privileged resource.
+
+### 33.1 Unexpected service-body exit hardening — 2026-11-29
+
+Static review of the initial shell found that a body could call `mark_running()` and then return without receiving a STOP/SHUTDOWN request. The wrapper previously reported a normal SERVICE_STOPPED state, masking an unexpected Host exit.
+
+The wrapper now requires a recorded stop request before treating a post-RUNNING body return as normal. Otherwise it publishes a service-specific failure status. The same follow-up validates finite wait timeouts and safely clamps oversized finite values before Win32 conversion.
+
+Code commit: `4ec65483e44d846d536c31b2718b18b37f3104ef`. Regression-test commit: `01bd1d80e872959cc1f9bf6adc74b083e8a7a1a1`.
+
+The committed regression has not been executed in a complete CPython 3.12 checkout. No CI or native Windows SCM validation is claimed. The shell still has no periodic stop-progress/checkpoint callback; the future Host composition must expose real shutdown progress and bounded resource cleanup before relying on the 20-second wait hint. Do not simulate progress with a timer or background heartbeat.
