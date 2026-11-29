@@ -5,7 +5,6 @@ This module does not open CSD, provision keys, launch Workers, or create IPC.
 from __future__ import annotations
 
 import ctypes
-import math
 import os
 import re
 import threading
@@ -42,9 +41,9 @@ class WindowsServiceError(RuntimeError):
     """Raised when SCM setup or service lifecycle reporting fails."""
 
 class StopSignal(Protocol):
+    """In-process thread-safe stop notification shared with the SCM callback."""
     def set(self) -> None: ...
     def wait(self, timeout: float | None = None) -> bool: ...
-    def close(self) -> None: ...
 
 class _SERVICE_STATUS(ctypes.Structure):
     _fields_ = [
@@ -60,47 +59,6 @@ _SERVICE_MAIN_CALLBACK = _CALLBACK(None, DWORD, ctypes.POINTER(LPWSTR))
 class _SERVICE_TABLE_ENTRY(ctypes.Structure):
     _fields_ = [("lpServiceName", LPWSTR), ("lpServiceProc", _SERVICE_MAIN_CALLBACK)]
 
-class _NativeStopSignal:
-    def __init__(self, api: "_WindowsScmApi", handle: int) -> None:
-        if not handle:
-            raise WindowsServiceError("CreateEventW returned a null handle")
-        self._api, self._handle = api, handle
-
-    def set(self) -> None:
-        if not self._handle or not self._api.set_event(self._handle):
-            raise self._api.last_error("SetEvent failed")
-
-    def wait(self, timeout: float | None = None) -> bool:
-        if not self._handle:
-            raise WindowsServiceError("stop event is already closed")
-        if timeout is None:
-            timeout_ms = INFINITE
-        else:
-            if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout < 0:
-                raise ValueError("timeout must be a non-negative number or None")
-            if isinstance(timeout, float) and not math.isfinite(timeout):
-                raise ValueError("timeout must be finite")
-            timeout_ms = (
-                INFINITE - 1
-                if timeout >= (INFINITE - 1) / 1000
-                else int(timeout * 1000)
-            )
-        result = self._api.wait_for_single_object(self._handle, timeout_ms)
-        if result == 0:
-            return True
-        if result == 0x102:
-            return False
-        if result == 0xFFFFFFFF:
-            raise self._api.last_error("WaitForSingleObject failed")
-        raise WindowsServiceError(f"unexpected wait status: 0x{result:08X}")
-
-    def close(self) -> None:
-        if self._handle:
-            handle = self._handle
-            if not self._api.close_handle(handle):
-                raise self._api.last_error("CloseHandle failed for stop event")
-            self._handle = None
-
 class _WindowsScmApi:
     """Thin native API wrapper, isolated behind a fakeable boundary."""
 
@@ -108,7 +66,6 @@ class _WindowsScmApi:
         if os.name != "nt":
             raise OSError("Windows Service Control Manager is available only on Windows")
         advapi = ctypes.WinDLL("Advapi32", use_last_error=True)
-        kernel = ctypes.WinDLL("Kernel32", use_last_error=True)
         self._start = advapi.StartServiceCtrlDispatcherW
         self._start.argtypes = [ctypes.POINTER(_SERVICE_TABLE_ENTRY)]
         self._start.restype = BOOL
@@ -118,37 +75,15 @@ class _WindowsScmApi:
         self._set_status = advapi.SetServiceStatus
         self._set_status.argtypes = [HANDLE, ctypes.POINTER(_SERVICE_STATUS)]
         self._set_status.restype = BOOL
-        self._create_event = kernel.CreateEventW
-        self._create_event.argtypes = [LPVOID, BOOL, BOOL, LPWSTR]
-        self._create_event.restype = HANDLE
-        self._set_event = kernel.SetEvent
-        self._set_event.argtypes = [HANDLE]
-        self._set_event.restype = BOOL
-        self._wait = kernel.WaitForSingleObject
-        self._wait.argtypes = [HANDLE, DWORD]
-        self._wait.restype = DWORD
-        self._close = kernel.CloseHandle
-        self._close.argtypes = [HANDLE]
-        self._close.restype = BOOL
 
     @staticmethod
     def last_error(message: str) -> OSError:
         return ctypes.WinError(ctypes.get_last_error(), message)
 
-    def create_stop_signal(self) -> _NativeStopSignal:
-        handle = self._create_event(None, True, False, None)
-        if not handle:
-            raise self.last_error("CreateEventW failed")
-        return _NativeStopSignal(self, handle)
-
-    def set_event(self, handle: int) -> bool:
-        return bool(self._set_event(handle))
-
-    def wait_for_single_object(self, handle: int, timeout_ms: int) -> int:
-        return int(self._wait(handle, timeout_ms))
-
-    def close_handle(self, handle: int) -> bool:
-        return bool(self._close(handle))
+    def create_stop_signal(self) -> StopSignal:
+        # The SCM callback and service body execute in this Python process.
+        # A threading.Event avoids a native handle and its failure/cleanup paths.
+        return threading.Event()
 
     def register_handler(self, name: str, callback: _HANDLER_CALLBACK) -> int:
         handle = self._register(name, callback, None)
@@ -274,10 +209,6 @@ def run_windows_service(
             callback_errors.append(exc)
         finally:
             try:
-                signal.close()
-            except BaseException as exc:
-                callback_errors.append(exc)
-            try:
                 if status_handle is not None:
                     failed = bool(callback_errors)
                     publish(
@@ -295,24 +226,8 @@ def run_windows_service(
     table[1].lpServiceName = None
     table[1].lpServiceProc = _SERVICE_MAIN_CALLBACK()
 
-    try:
-        if not api.start_dispatcher(table):
-            raise api.last_error("StartServiceCtrlDispatcherW failed")
-    except BaseException as primary_error:
-        # Preserve the dispatcher failure if cleanup also fails; chain the
-        # cleanup error as its cause instead of masking the original failure.
-        try:
-            signal.close()
-        except BaseException as cleanup_error:
-            raise primary_error from cleanup_error
-        raise
-    else:
-        # Idempotent for the native signal; also covers SCM never calling main.
-        try:
-            signal.close()
-        except BaseException:
-            if not callback_errors:
-                raise
+    if not api.start_dispatcher(table):
+        raise api.last_error("StartServiceCtrlDispatcherW failed")
 
     if callback_errors:
         raise WindowsServiceError("Windows service lifecycle failed") from callback_errors[0]
