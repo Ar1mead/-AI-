@@ -3,7 +3,7 @@
 - A second static concurrency pass found that `handler()` previously appended callback exceptions after leaving the lifecycle lock. If `SERVICE_STOP_PENDING` publication failed after the stop signal woke the body, the body could enter finalization and read an empty `callback_errors` list before the callback recorded the failure. The finalizer also computed `failed` before acquiring the lock inside `publish()`.
 - Fixed by keeping the complete control-handler decision and callback exception recording under the lifecycle lock, and by reading `callback_errors` plus publishing `SERVICE_STOPPED` atomically under that same reentrant lock.
 - Added a concurrent regression that pauses a failing STOP_PENDING callback after the body wakes and returns, then checks that the terminal status remains service-specific failure.
-- Source commit: `989cf3eed7b4811eda78b84fd9df579afac94655`. Test commit: `efcb943c5a44b68833132592a438ed49babd156a`. Focused SCM suite now contains 16 test methods.
+- Source commit: `989cf3eed7b4811eda78b84fd9df579afac94655`. Test commit: `08eef1e3378b88627849a8f71fab3e0b2afe45e6` (the callback-failure interleaving uses an explicit lock-attempt event rather than a timing sleep). Focused SCM suite now contains 16 test methods.
 - **Not executed:** the 16 tests have not run in CPython 3.12 or a complete repository checkout. This container only has Python 3.13.5 and no repo checkout; the earlier clone attempt failed at GitHub DNS resolution. No Windows native SCM test or Actions run was performed.
 - Host design §33.5 records the callback failure and terminal-status serialization contract. Production Host composition remains out of scope until CPython 3.12 tests and native Windows SCM gates are completed.
 
@@ -59,7 +59,7 @@ The following records the previous audit snapshot at HEAD `90efa8e71e33c58070604
 > Repository: `Ar1mead/QQBOT`  
 > Last updated: 2026-11-29 (UTC+08:00)  
 > Active development branch: `feature/csd-cognitive-memory-slice`  
-> Latest code/test checkpoint: `efcb943c5a44b68833132592a438ed49babd156a` (SCM callback serialization hardening + 16 focused tests; tests not yet executed; source commits `833d1727720ff9219cf284231afa380f667cd48e`, `989cf3eed7b4811eda78b84fd9df579afac94655`)  
+> Latest code/test checkpoint: `08eef1e3378b88627849a8f71fab3e0b2afe45e6` (SCM callback serialization hardening + 16 focused tests; tests not yet executed; source commits `833d1727720ff9219cf284231afa380f667cd48e`, `989cf3eed7b4811eda78b84fd9df579afac94655`)  
 > Latest verified full CI baseline: Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042` (Ubuntu and Windows full matrix passed, 663 tests discovered per OS). This predates the SCM Host shell; it does not verify current HEAD `90efa8e71e33c5807060450cdd9e52163c49fd04`.  
 > Live branch / PR #1 head: always fetch the current GitHub ref; this ledger records code checkpoints, not a substitute for live ref verification.  
 > Default branch: `main`  
