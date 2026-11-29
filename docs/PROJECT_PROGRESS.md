@@ -2805,3 +2805,13 @@ The dirty state is therefore explained by five add/add paths with different blob
 - QQ journal content cap is configurable 1–16,000 code points (default 16,000), default journal cap 64 MiB, readPage 1–500. The separate SurfCore mapper permits 256,000 Python characters; Bilibili DTO references are still accepted as non-empty raw values. The journal is local JSONL and not integrated with CSD host attestation or production WorkerHost.
 - Added design §19 with source-of-limit ledger. Existing character/transport limits are not v3 UTF-8 byte limits. Raw QQ/Bilibili reference bounds, envelope/nonce/key-ID limits and canonical payload byte limits remain unresolved until authoritative platform SDK/API constraints are traced.
 - No runtime/test files changed; no tests or Actions were run.
+
+
+## Host attestation path audit — 2026-11-29
+
+- Audited the complete feature-branch tree and the actual CognitiveMemoryStore, CSDStore, WorkerHost, observation DTO and CSD projection/read/recovery paths. There is currently no v3 attestation implementation, host signing/keyring module, v3 event type or host-to-CSD attested append API.
+- CognitiveMemoryStore.submit_event() validates with internal=False; its event allowlist includes v1/v2 but no v3. This currently rejects an unknown v3 event type by default. _validate_event(internal=True) is used only by the internal CSD decision append path and is not host proof.
+- get_event() verifies unkeyed payload SHA-256, canonical JSON and event-envelope digest, then event-local schema. These checks establish consistency, not writer identity. Duplicate acknowledgement reuses get_event() before acknowledging; v3 MAC verification must be added to the same shared validation path. Recovery currently validates ordinary hashes/schema and replays projections, with no keyring/MAC verification.
+- WorkerHost only returns v1/v2 ObservationResult plus worker metadata; it does not sign, pseudonymize, generate host nonce or append to CSD. The local QQ journal HMAC is separate and not integrated.
+- Clarified that core/csd/store.py is the older generic persistence spike; Stage 1A's typed cognitive event store is core/csd/cognitive.py. Do not route v3 around the typed store through the generic API.
+- Added design §20 with required shared pure verifier, verification order for append/duplicate/direct-read/Recovery, nonce/idempotency rules and path matrix. Static only: no source/test edits or test execution.
