@@ -86,6 +86,16 @@ class WindowsServiceLifecycleTests(unittest.TestCase):
         self.assertNotEqual(api.statuses[-1][2], 0)
         self.assertTrue(api.signal.closed)
 
+    def test_running_body_cannot_return_without_stop_request(self):
+        api = FakeApi()
+        def body(signal, mark_running):
+            mark_running()
+        with self.assertRaises(WindowsServiceError):
+            run_windows_service("QQBOTHost", body, api=api)
+        self.assertEqual(api.statuses[-1][0], SERVICE_STOPPED)
+        self.assertNotEqual(api.statuses[-1][2], 0)
+        self.assertTrue(api.signal.closed)
+
     def test_service_body_exception_reports_service_specific_failure(self):
         api = FakeApi()
         def body(signal, mark_running):
