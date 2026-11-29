@@ -514,3 +514,58 @@ A static read of `integrations/surfcore-qq-journal/observation-journal.mjs` and 
 | Coverage notes / warning / result metadata | Free-form DTO notes; worker warning 1,024 chars each and metadata string 1,024 chars; no privacy allowlist | Exclude from v3 reviewer/durable projection or map to host-authored allowlisted codes/fields |
 
 No raw-reference maximum, v3 envelope maximum, nonce field maximum, key-ID maximum, or canonical payload byte limit is selected here. Each remains an explicit unresolved contract decision until its authoritative upstream bound and byte/character unit are verified.
+
+
+## 20. Attestation-path audit: current state and mandatory verification choke points
+
+### 20.1 What exists today (not v3 attestation)
+
+The current feature-branch tree contains no v3 attestation module, no host signing/keyring implementation, no v3 observation event type, and no host-to-CSD attested append API. The only matching design artifact is this document. The existing WorkerHost returns a validated v1/v2 ObservationResult (and a separate bounded-but-not-allowlisted result_metadata tuple); it does not generate a host nonce, pseudonymize the evidence, sign an envelope, or append to CSD. The local QQ journal's HMAC references are not connected to this flow.
+
+The cognitive store currently:
+- CognitiveMemoryStore.submit_event() invokes _validate_event(event) with the default internal=False, then appends. Its supported event-type allowlist contains observation v1/v2 but no v3. Therefore the public path currently rejects a future distinct v3 event type as unsupported; this is a useful closed default, not an implementation of the required host proof.
+- _validate_event(..., internal=True) is used by the internal memory-decision append path. The boolean only bypasses CSD-reserved namespaces/event types for CSD-authored decisions. It is a process-local control flag and has no cryptographic host identity semantics.
+- _append_event_in_transaction(..., internal=True) is reached by the CSD decision evaluator. There is no attested observation append caller.
+- _validate_event_local_shape() has explicit branches for observation v1 and v2 only. Direct reads, duplicate acknowledgement and Recovery all reuse this event-local validation entry point; no v3 verifier branch exists.
+- get_event() validates payload SHA-256, canonical JSON and the ordinary event-envelope digest, then invokes _validate_event_local_shape() and decision-history checks. These hashes detect inconsistency with stored values, but are unkeyed and do not authenticate who produced the event.
+- Duplicate acknowledgement first calls get_event() and validates the prior event before comparing retry fields. Once v3 exists, its attestation must be verified before returning the duplicate acknowledgement, not just the SHA-256 envelope.
+- recover() parses and checks ordinary payload/envelope digests, calls _validate_event(event, internal=...), then replays projections. It currently has no attestation-key lookup or MAC verification. V3 Recovery must verify the stored envelope using a read-only verifier/keyring; it must never call the signer or any host/adapter/model/network/platform component.
+
+There are two distinct persistence classes in core/csd: cognitive.py is the typed cognitive-memory event store described by this Stage 1A work; store.py is the older generic persistence spike and accepts generic event types. Do not mistake CSDStore.submit_event() in the generic spike for the cognitive-memory host-ingestion API, and do not route v3 around the typed cognitive store through it.
+
+### 20.2 Required single-purpose verification interfaces
+
+Implement one pure verification contract shared by the relevant paths, conceptually:
+
+- verify_v3_attestation(event_envelope, keyring) -> VerifiedAttestedObservation — validates schema/version, canonical bytes, key ID/purpose, nonce shape, MAC, and v3 observation payload invariants; performs no signing and no external calls.
+- A host-only creation interface owns nonce generation, identity pseudonymization and signing. CSD receives the completed signed envelope and can only verify it. The verifier must not expose raw references or pseudonyms to the reviewer projection.
+- The verified result should be a narrow typed value proving that this exact envelope passed validation. Do not accept a caller-constructed boolean, internal=True, request_id, event source label, or event ID prefix as proof.
+
+The names above are conceptual; choose concrete names only after the DTO and module ownership are finalized. Do not add a second, subtly different validator for one path.
+
+### 20.3 Verification order at each choke point
+
+1. Host append: host builds and signs a fresh envelope; CSD verifies it before any durable write or projection mutation. Public submit_event() must continue rejecting the v3 event type. Use a dedicated typed host-ingestion method or injected verifier capability; do not open a generic internal=True escape hatch.
+2. Duplicate acknowledgement: locate the prior event, validate its durable bytes and v3 MAC/key version/purpose, and validate its event-local schema before comparing the incoming retry envelope. A duplicate is acknowledged only when both the stored envelope and the exact retry are valid and byte/field-equivalent under the idempotency contract. Never call a signer to recreate proof on retry.
+3. Direct read: after loading canonical payload/envelope bytes and before returning the event, verify v3 attestation and event-local schema. The returned public DTO must not accidentally include raw host refs or key material.
+4. Recovery: while holding the existing stable write snapshot, verify each v3 envelope using the read-only historical keyring and pure verifier before applying projections. No signer, adapter, model, network, platform client, or host append callback may run. A missing retired key, unknown key ID/purpose, malformed MAC, invalid nonce, or invalid payload must fail closed and leave the transaction rolled back.
+5. All read helpers: internal bounded scans such as decision replay contexts and event-history helpers must not suppress v3 attestation verification when they suppress only recursive decision-context validation. Add explicit coverage for every route that returns or consumes a v3 event.
+
+### 20.4 Nonce and idempotency ordering constraints
+
+- Generate a fresh >=128-bit CSPRNG nonce in the trusted host for each newly created attestation envelope, not from request_id, event ID, timestamp, or deterministic observation ID.
+- The exact signed envelope may be retried idempotently after a lost acknowledgement. The retry must preserve the exact nonce, canonical payload and MAC. A new observation event must receive a fresh nonce even when it refers to the same platform record.
+- Do not regenerate a nonce or signature while handling duplicate acknowledgement or Recovery. Recovery is verification/replay only.
+- The uniqueness rule applies to attestation nonces across distinct event IDs. Enforce it transactionally in durable storage (e.g. a unique indexed nonce digest scoped to the attestation protocol/key epoch), and distinguish an exact same-envelope retry from nonce reuse with different event bytes. Never store raw target/request refs as the nonce uniqueness key.
+
+### 20.5 Required path matrix before implementation is considered complete
+
+| Path | Required verifier | Must reject | Must not invoke |
+|---|---|---|---|
+| Host append | verify before write/projection | absent/invalid MAC, wrong key purpose/version, invalid schema/nonce | model/platform/network during CSD verification |
+| Exact duplicate retry | verify stored + incoming envelope | changed bytes, nonce reuse, corrupted stored event | signer |
+| Direct read | verify before returning | invalid/unknown attestation | signer, adapter, model, network |
+| Recovery | verify every v3 event before projection | unknown/retired unavailable key, malformed envelope/MAC/nonce | signer, adapter, model, network, platform |
+| Public submit_event | reject v3 | any caller-supplied v3 event | no bypass through internal=True |
+
+This section is a static implementation contract. No v3 runtime code or tests currently implement these paths.
