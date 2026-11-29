@@ -186,6 +186,9 @@ def run_windows_service(
     status_handle = None
     status = _SERVICE_STATUS()
     status.dwServiceType = SERVICE_WIN32_OWN_PROCESS
+    # SCM has already placed the service in START_PENDING before ServiceMain.
+    # Keep the interrogation snapshot valid even if our first status publish fails.
+    status.dwCurrentState = SERVICE_START_PENDING
     lock = threading.RLock()
     state = SERVICE_START_PENDING
     running_marked = False
