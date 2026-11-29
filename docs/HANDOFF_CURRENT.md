@@ -14,16 +14,17 @@
 
 本轮先核对了当前分支：在开始修改前，`feature/csd-cognitive-memory-slice` 与已记录的 SCM checkpoint `5b0dd3f9fe6b3a5949830f80a102f0b382de5519` 完全一致。之后顺序提交了源码、测试及文档更新；开始下一窗口时仍须重新读取实时 HEAD。
 
-- 源码提交：`4ec65483e44d846d536c31b2718b18b37f3104ef`。
-- 回归测试提交：`01bd1d80e872959cc1f9bf6adc74b083e8a7a1a1`。
-- 项目进度文档提交：`680df14411fe58e04a452c3075a32915a94e2860`。
-- Host 设计文档提交：`a60616fcc730c00df6e852545e50ee7420418ba2`。
+- 初始源码提交：`4ec65483e44d846d536c31b2718b18b37f3104ef`；异常退出回归测试：`01bd1d80e872959cc1f9bf6adc74b083e8a7a1a1`。
+- 超时边界源码修正：`4e00dcf985fe1cd12ca2ffc4b3d92662d30c2df6`；对应回归测试：`cead268b23175d56d5531b850239fbd1e185d5ef`。
+- 项目进度文档提交：`680df14411fe58e04a452c3075a32915a94e2860`，后续同步提交：`8477119c9b01f0827ba361098130cb86a4a62515`。
+- Host 设计文档提交：`a60616fcc730c00df6e852545e50ee7420418ba2`，后续同步提交：`ff1cd20b366e4b14e04030956a57f77c3e94f576`。
 - 本节所在交接文档将作为本轮最后一次提交。
 
 **修正内容：**
 - 旧逻辑允许 service body 调用 `mark_running()` 后，在没有收到 STOP/SHUTDOWN 的情况下直接返回，并被包装层报告为正常 SERVICE_STOPPED。
 - 现在，RUNNING 后的正常返回必须有已记录的 STOP/SHUTDOWN 请求；否则报告 service-specific failure。新增 `test_running_body_cannot_return_without_stop_request`。
 - StopSignal 的 wait timeout 现在拒绝 NaN/Infinity，并在转换为 Win32 DWORD 前对超大有限值进行安全钳制。
+- 超大 Python 整数的额外边界已处理：不先转成 float，而是直接钳制到 `INFINITE - 1`；新增巨大整数及 NaN/±Infinity 的 fake-API 测试。
 
 **验证状态：**
 - 已静态检查源码和测试变更。
