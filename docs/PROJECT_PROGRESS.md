@@ -2969,3 +2969,11 @@ This section supersedes earlier next-step wording in this file where it conflict
 ### Unchanged blockers
 - Windows SQLite `SQLITE_READONLY` remains unresolved; require exact traceback, SQLite error code/name, and DB/sidecar paths before changing SQLite behavior.
 - PR #1 remains Open / Draft / Unmerged, base `main`; no merge, close, Ready conversion, base change, rebase, force-push, history rewrite or sync fork.
+
+
+### Follow-up precision — reuse the existing event-integrity read path
+- A deeper current-HEAD inspection found an existing partial helper: `_validate_existing_evidence_history()`. It is called from ordinary and grounded proposal event-local validation. It checks chronology and calls `get_event()` for existing v1/v2 observations, but skips integrity validation for existing wrong-type references and returns no structured resolution result.
+- `get_event()` already verifies payload presence/type, payload digest, JSON object shape, canonical serialization, event-envelope digest, then calls `_validate_event_local_shape()`. For observation v1/v2 this dispatches to the corresponding strict schema validator. It is transaction-aware: when the CSD connection is already in a transaction it reuses that same connection/snapshot.
+- Therefore the future shared resolver should **extend/reuse** this path rather than duplicate payload/envelope hashing. For every existing reference (including wrong-type events), call `get_event(event_id, _validate_decision_context=False)` inside the caller's active transaction; then classify its event type. Disabling only decision-context recursion still leaves envelope and event-local validation active. Confirm the supplied `db` is the store's active connection before relying on this behavior.
+- Current `evaluate_proposal()` calls `get_event()` first, so v2 already passes its event-local v2 validation; the subsequent unconditional v1 call is the redundant failing step. The shared resolver should remove this duplicate validator call and own the type dispatch exactly once.
+- This refinement narrows implementation scope: no new low-level event decoder/hash implementation is needed unless a transaction/connection invariant proves otherwise. Source/tests remain unchanged and unexecuted.
