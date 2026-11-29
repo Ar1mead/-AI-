@@ -1,3 +1,8 @@
+## SCM stop-signal failure caveat — 2026-11-29
+
+- Added `test_stop_signal_failure_returns_control_error_and_fails_closed` (test commit `e5dac37c512e47380d877bea411aa43d9dbc4456`). It verifies a SetEvent-like failure is returned to SCM as ERROR_GEN_FAILURE and that a service body which independently returns is not reported as a clean stop.
+- **Important limitation:** this test does not prove that a body blocked indefinitely in `StopSignal.wait(None)` can be woken after SetEvent itself fails. In that failure mode, the service may remain stuck in RUNNING because the stop notification did not arrive. This is not solved by the current shell. Before production Host composition, either replace the in-process native event with a Python threading.Event-backed signal or design and test an explicit bounded fallback/termination strategy. Do not claim robust stop handling until this is resolved and native Windows behavior is tested.
+
 ## Windows SCM lifecycle failure-path follow-up — 2026-11-29 (second pass)
 
 - Static review identified two confirmed implementation risks. First, `publish()` mutated the shared in-memory SERVICE_STATUS before SetServiceStatus succeeded, allowing INTERROGATE to re-publish a state SCM had rejected. It now builds a candidate structure and commits the in-memory snapshot/state only after the API accepts it. Second, dispatcher failure could be masked by a simultaneous stop-event CloseHandle failure; the dispatcher error is now preserved as the primary exception with cleanup failure chained. A follow-up guard also prevents final cleanup from masking a service-body/callback failure.
