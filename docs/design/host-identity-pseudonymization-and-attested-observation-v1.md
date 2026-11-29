@@ -1111,3 +1111,63 @@ Do not start a generic RPC framework, do not put Host secrets in DSH/SurfCore, a
 - The exact TOML was parsed and key metadata assertions passed locally with Python 3.13.5 `tomllib`. No wheel build/install, Python 3.12 runtime verification, unit tests or hosted CI run was performed.
 - README now states the above limitations to prevent package metadata from being mistaken for a deployable Host.
 - Next decision gate: compare (a) direct Windows Service Control Manager integration, (b) pywin32 service hosting, and (c) a pinned external service wrapper. Compare service SID and account configuration, DPAPI/profile availability, service stop/restart and crash recovery, Python 3.12 compatibility, binary/dependency pinning, installation/update/uninstall and operational complexity. Select only after this review; do not add a service dependency speculatively.
+
+## 32. Windows Host service lifecycle selection — 2026-11-29
+
+### 32.1 Compared options
+
+**A. Direct Windows Service Control Manager (SCM) integration via Python `ctypes` — selected for the first implementation slice**
+
+- Uses Windows APIs directly from the existing standard-library-only runtime. The repository already uses `ctypes` for its Windows AppContainer/Job Object/pipe primitives.
+- Avoids adding a Python native-extension dependency or an external wrapper executable to the trusted Host installation.
+- The service entrypoint can use `StartServiceCtrlDispatcherW`, `RegisterServiceCtrlHandlerExW`, `SetServiceStatus`, and a waitable stop event. Installation/registration can be a separate elevated `sc.exe`-based installer step; ordinary service startup must not self-install or change ACLs.
+- More lifecycle code is owned by QQBOT, so the service state machine, stop handling, error mapping and native handle cleanup require explicit tests. This is not a shortcut: fake API tests plus Windows 11 service integration are required before production use.
+
+**B. pywin32 service hosting — not selected for the initial Host**
+
+- pywin32 currently publishes CPython 3.12 Windows wheels (including win_amd64) and supports Windows service hosting.
+- Its own installation guidance says service deployments generally need a global install and careful DLL visibility for the service account; the post-install step can make machine-wide changes when elevated. This is undesirable for a self-contained Host package and creates additional deployment/upgrade coupling.
+- Reconsider only if the direct SCM implementation proves disproportionately complex or fragile. If adopted, pin an exact wheel/version and test the actual service identity and DLL loading; never install it globally on the user's machine as an exploratory step.
+
+**C. WinSW external wrapper — not selected for the initial Host**
+
+- WinSW exposes install/start/stop/restart/status and service-account configuration, but introduces a separately versioned executable, XML configuration, binary pin/hash/signature verification and coordinated upgrades.
+- Official WinSW material currently distinguishes stable 2.x releases from the 3.x development/pre-release line. The current 2.14.1 release exists, but wrapper adoption would still add a binary supply-chain and deployment surface.
+- Its documented service-account configuration covers LocalService/NetworkService and explicit user accounts; virtual-account handling should not be assumed without testing. Keep it as a fallback if SCM service plumbing becomes a maintenance burden.
+
+### 32.2 Initial service identity decision
+
+Use a dedicated virtual service account named `NT SERVICE\\QQBOTHost` for the service whose SCM name is `QQBOTHost`, with a service-specific SID and narrowly scoped ACLs. Do not run as LocalSystem, Administrator, or the interactive user's account. Virtual accounts are OS-managed and require no service-account password. The installer must explicitly configure the service SID type and verify the resulting token and ACL access on Windows 11 before deployment.
+
+The initial design target is a service-specific SID with the least privilege needed to read the installed runtime and write only the Host-owned data/key directories. Whether to enable the restricted service-SID mode (rather than unrestricted service SID membership) is **not yet decided**; it can restrict unrelated resource access and must be validated against Python runtime loading, DPAPI, SQLite and named-pipe behavior.
+
+### 32.3 DPAPI and secret-store implications
+
+Use user-scope DPAPI under the dedicated service identity as the leading candidate, not machine-scope DPAPI. Keep the encrypted key blob in a directory ACL'd to the service SID and installer/admin maintenance principal. Do not treat DPAPI encryption alone as the access-control boundary. Before adopting it, verify that the actual virtual service account has a usable profile and can decrypt its own provisioned blob after service stop/start and machine reboot. If profile availability or backup/restore behavior is unsuitable, stop and evaluate an alternative OS-protected store; do not fall back to plaintext or machine-scope DPAPI.
+
+### 32.4 Named-pipe requirements retained
+
+- Create the pipe with an explicit security descriptor; never rely on the default descriptor, which may grant broad read access.
+- Reject remote clients explicitly and validate the connected client PID, token SID, session ID and process identity before parsing an observation request.
+- Check every `ImpersonateNamedPipeClient` result and always revert impersonation; failure to impersonate must fail closed. Client SID alone is not proof that the client is the expected DSH/SurfCore instance because other same-user processes may share it.
+- Do not perform privileged Host work under an unvalidated caller context. Keep the Host's own service token for controlled resource access only after the request is authorized.
+- The request remains one typed, bounded observation operation; no generic RPC, signer, arbitrary path, SQL or adapter-dispatch API.
+
+### 32.5 Implementation gate
+
+Implement only the SCM lifecycle shell first: service entrypoint, control handler, pending/running/stopping/stopped status transitions, bounded graceful stop, exception-to-service-failure mapping, callback lifetime safety and native-handle cleanup. No CSD connection, Worker launch, key provisioning or named pipe is added in this slice. Add deterministic fake-API unit tests; Windows 11 service install/start/stop/restart and identity/ACL/DPAPI tests remain a separate required integration gate.
+
+### 32.6 Evidence and limitations
+
+External references reviewed:
+- Microsoft service account security context and service account profile behavior: https://learn.microsoft.com/en-us/windows/win32/services/service-user-accounts
+- Virtual service accounts: https://learn.microsoft.com/en-us/windows/security/identity-protection/access-control/service-accounts
+- Service SID semantics: https://learn.microsoft.com/en-us/windows/desktop/api/winsvc/ns-winsvc-service_sid_info
+- Named-pipe security descriptors: https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights
+- Named-pipe client PID: https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientprocessid
+- Client impersonation failure behavior: https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-impersonatenamedpipeclient
+- DPAPI user/machine protection behavior: https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata
+- pywin32 service deployment guidance: https://pypi.org/project/pywin32/
+- WinSW releases and CLI/configuration: https://github.com/winsw/winsw/releases and https://winsw.github.io/documentation/v3/docs/cli-commands/
+
+This is a source/documentation-based selection, not a Windows runtime verification. No service was installed or started; no ACL, virtual account, DPAPI profile, named pipe or shutdown behavior was tested on the user's Windows machine.
