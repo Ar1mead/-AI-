@@ -3,14 +3,39 @@
 **最后核对：** 2026-11-29（UTC+08:00）  
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
-**最近代码提交：** `87e26c0d62935c46b7668d0f4cec94ccf6cb3f22`（SCM 状态发布修正）  
-**最近测试提交：** `e5dac37c512e47380d877bea411aa43d9dbc4456`（SCM stop-signal 故障回归；尚未执行）  
+**最近代码提交：** `8fb307c09f49a420b652d07bfc0c4333175780b0`（改用 threading.Event 作为 SCM stop signal）  
+**最近测试提交：** `b6407156779ad19b40993f561cbf5b7f2c54a030`（14 项 SCM fake-API 测试；尚未执行）  
 **最近历史 CI 基线：** Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042`（Ubuntu/Windows 均通过，各发现 663 项测试；不覆盖本轮 Host 代码）  
 **Run #828 验证的代码/CI head：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（完整矩阵通过；后续 `01963ced`、`6dc19ce` 为文档提交）  
 **分支同步说明：** Run #825 之后只有文档同步提交，未改源代码、测试或 workflow；下个窗口必须重新读取 GitHub 实时 HEAD。  
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
+
+## 1.7 SCM stop signal 改用 threading.Event — 2026-11-29
+
+继续审查时发现：原生 Win32 stop event 对同一 Python 进程内的 SCM callback 与 service body 并无必要。若 `SetEvent` 失败，等待原生事件的 body 可能永远收不到唤醒；单纯向 SCM 返回 ERROR_GEN_FAILURE 不能解决阻塞。
+
+**本轮修改：**
+- 将 `StopSignal` 改为进程内 `threading.Event`。
+- 移除 Kernel32 的 `CreateEventW`、`SetEvent`、`WaitForSingleObject`、`CloseHandle` 绑定和句柄清理路径；保留 Advapi32 的 SCM dispatcher、handler、status 绑定。
+- 新增跨线程 waiter 回归：等待线程由 SCM control callback 设置 event 后被唤醒。
+- 重新整理测试文件，目前 14 项 fake-SCM 测试覆盖正常状态顺序、重复 STOP、INTERROGATE、RUNNING/STOP_PENDING 状态上报失败、Handler 注册失败、Dispatcher 失败、异常退出和跨线程唤醒。
+
+提交：
+- 源码：`1a85ebe901fee8dd8b9b3ea7429b8a230cfe2d57`、`8fb307c09f49a420b652d07bfc0c4333175780b0`。
+- 测试：`b6407156779ad19b40993f561cbf5b7f2c54a030`。
+- 项目进度：`c83b2ec5dcf066db40515f22572c4b52184973eb`。
+- Host 设计：`5218327171db2ffbf1d762f2a0f296f41d3c6df3`。
+- 本交接文档更新将作为本轮最后一次提交。
+
+**验证边界：**
+- 14 项测试没有在完整 checkout 的 CPython 3.12 环境运行；没有 Windows 原生 SCM/callback ABI 测试。
+- 没有触发 Actions；workflow 仍未将 `qqbot_host/**` 纳入 compileall，也未加入 `tests/test_windows_service.py` 的触发过滤和测试步骤。
+- 上一节 1.6 中关于 SetEvent/CloseHandle 故障的测试及限制，属于被本节替换的旧实现历史；不要将其视为当前实现仍有的原生事件路径。
+- 仍需 Windows 11 原生验证 SCM callback ABI、SERVICE_STATUS 布局、服务安装/启动/停止/重启、virtual service account、service SID、ACL 和 DPAPI。
+
+下一步：先在可用 CPython 3.12 环境运行 14 项聚焦测试；随后评估 runner/Billing，再决定是否修改 workflow 和触发 hosted CI。未经用户授权不启用付费 Actions。
 
 ## 1.6 Windows SCM 状态发布与失败路径加固 — 2026-11-29
 
@@ -41,7 +66,7 @@
 2. 评估 runner/Billing 后再决定是否把 Host 路径纳入 workflow；不要为了验证擅自开启付费 Actions。
 3. 在可运行环境中执行 `python -m unittest tests.test_windows_service -v`（按仓库测试组织方式调整 discovery 命令），并运行完整 CPython 3.12 矩阵。
 4. 在 Windows 11 实测 callback ABI、SERVICE_STATUS 布局、安装/启动/停止/重启、virtual service account、service SID、ACL、DPAPI profile/key recovery。
-5. 已新增 SetEvent 失败回归，但它只验证 body 自行返回时的 fail-closed 状态；如果 body 无限期阻塞于 `StopSignal.wait(None)`，信号失败仍可能让服务卡在 RUNNING。下一步优先评估将进程内 StopSignal 换成 `threading.Event`（SCM callback 与 body 位于同一 Python 进程），或实现并测试有界备用唤醒机制。不能把 ERROR_GEN_FAILURE 本身当作完整的停止机制。
+5. 当前已将 stop signal 改为 `threading.Event`，移除 SetEvent/CloseHandle 原生句柄路径；仍需在 Windows 11 验证 SCM callback 线程与 Python event 的实际交互及服务停止行为。
 
 ## 1.5 Windows SCM 生命周期异常退出修正 — 2026-11-29
 
