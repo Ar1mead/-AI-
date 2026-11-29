@@ -1776,3 +1776,16 @@ Design section 14 records a confirmed static inconsistency in the existing ordin
 - This additional defect should be prioritized before adding v3; otherwise the new event family could inherit inconsistent evidence validation.
 
 Latest design now includes sections 12–14. This review only read code and changed Markdown; no runtime source or tests were modified, no tests were run, and no new pass status is claimed. Continue honoring the 2026-12-02 Billing/hosted-runner capacity gate.
+
+
+## Full observation-consumer audit — 2026-11-29
+
+Read design section 15. Additional exact wiring requirements discovered:
+- _validate_decision_event_history (around cognitive.py lines 713–739) and _validate_decision_event (around 1907–1926) currently check SQL event-type membership/chronology without resolving the referenced observation via get_event. For accepted decisions, present observation evidence must pass the shared version-aware validator/MAC verifier; event type alone is not trust.
+- cross_episode_review._resolve_reference_bundle (around lines 219–249) reads via store.get_event, so it inherits direct-read verification, but its family allowlist and provenance snapshot need deliberate v3 handling. Reviewer/model context must not receive account/context/actor/parent pseudonyms or source locator pseudonyms.
+- Existing tests prove grounded v2 evidence use but lack the ordinary proposal -> v2 evidence -> deterministic decision case. Add that regression in tests/test_csd_observation_v2.py. Add decision-history integrity tests in tests/test_csd_cognitive.py and v3 snapshot non-disclosure tests in tests/test_csd_cross_episode_review.py.
+- Design sections 12–15 now capture host nonce/privacy/key details, CSD append/read/duplicate/Recovery wiring, the v2 ordinary decision defect and the additional SQL-only evidence-history gaps.
+
+**Repository safety incident / correction:** During this turn one update_file call omitted branch and created the new design document on main. This was immediately removed with a normal delete commit fcec18df8c776216d0834e9a4d7d911f217102e2; no force-push or history rewrite occurred. The design section 15 was then committed on feature/csd-cognitive-memory-slice as 4325f6d08a27c006e339406dede16275c6f95a5a. Progress update is d1f5fa56085921e328f258518b2a23c6bdf79dc1. Before next action, verify that main's tree no longer contains this design file and that the feature branch contains section 15. Do not conceal this correction.
+
+No runtime/test/workflow changes; no tests run. The 2026-12-02 Billing/hosted-runner gate still applies.
