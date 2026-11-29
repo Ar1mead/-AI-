@@ -1764,3 +1764,15 @@ Read design sections 12–13 before implementation. A live code-flow review esta
 Latest design document now has sections 12 (request/nonce, privacy data-flow, key hierarchy, canonical envelope and URI policy) and 13 (CSD append/read/duplicate/Recovery integration). Latest docs commits from this work are `f1032e2`, `2b26a43`, `a29eef4`, `bdf64ea`, and `a706ab7` (branch tip will advance again after this handoff write; verify live ref before proceeding). All are documentation-only. No source/test/workflow changes and no tests run.
 
 Next safe step before capacity gate: inspect the v3 evidence-family integration points listed in design section 10 against every caller of `get_event`, `_validate_event_local_shape`, `_validate_event` and `_apply_projection_event`; produce a final checklist of exact branches and expected validator calls. Do not start runtime/test changes or trigger CI until the agreed Billing/runner check around 2026-12-02. After gate clears, implement narrow contracts first and test public-submit rejection, append verification, direct read, duplicate, Recovery, nonce uniqueness and legacy compatibility.
+
+
+## Additional finding: observation evidence dispatch defect — 2026-11-29
+
+Design section 14 records a confirmed static inconsistency in the existing ordinary proposal decision path:
+- The code accepts evidence event types v1 or v2, but then unconditionally calls the exact-shape v1 `_validate_observation`.
+- A valid provenance-complete v2 payload is rejected by that v1 validator. This is pre-existing, not introduced by Stage 1A; not yet fixed and no test has run.
+- Before/with Stage 1A, add a regression test: valid v2 observation -> ordinary proposal references it -> deterministic decision validates with v2 validator and completes as expected. Keep v1 strict and do not widen its schema.
+- Introduce a version-aware observation evidence dispatcher for v1 (legacy/unattested), v2 (legacy/unattested), and v3 (strict schema + HMAC pseudonym checks + host MAC verification). Audit every evidence consumer, not only the type allowlists. Add ordinary + grounded v3 evidence tests proving unverified v3 cannot support acceptance.
+- This additional defect should be prioritized before adding v3; otherwise the new event family could inherit inconsistent evidence validation.
+
+Latest design now includes sections 12–14. This review only read code and changed Markdown; no runtime source or tests were modified, no tests were run, and no new pass status is claimed. Continue honoring the 2026-12-02 Billing/hosted-runner capacity gate.
