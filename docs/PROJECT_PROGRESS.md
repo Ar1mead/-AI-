@@ -1,3 +1,12 @@
+## SCM stop notification simplified to an in-process threading.Event — 2026-11-29
+
+- The previous Win32 CreateEvent/SetEvent/WaitForSingleObject/CloseHandle stop-signal layer was unnecessary: both the SCM callback and service body execute inside the same Python process. Replaced it with `threading.Event`, retaining the injectable signal factory for deterministic tests. The SCM native boundary now only binds Advapi32 dispatcher/handler/status APIs; no Kernel32 event handle is created or closed.
+- This removes the specific SetEvent-failure mode in which a service body blocked indefinitely on the native event might never wake. A cross-thread regression now starts a waiter thread and confirms the SCM control callback wakes it through the event.
+- Rewrote the focused tests around the new boundary: 14 fake-SCM tests remain, including status publication failure, handler registration/dispatcher failure, repeated STOP, and cross-thread wakeup. The old native event timeout/CloseHandle/CreateEvent tests were removed because those native resources no longer exist.
+- Source commits: `1a85ebe901fee8dd8b9b3ea7429b8a230cfe2d57`, `8fb307c09f49a420b652d07bfc0c4333175780b0`. Test commit: `b6407156779ad19b40993f561cbf5b7f2c54a030`.
+- **Not executed:** the 14 tests have not been run in a complete checkout or CPython 3.12; no Windows native SCM callback/ABI test has occurred. No Actions run was triggered. Current workflow still excludes `qqbot_host/**` from compileall and does not include `tests/test_windows_service.py` in its filters or test steps.
+- Remaining native gates are SCM callback ABI/structure layout, status reporting behavior, real start/stop/restart, dedicated virtual service identity, service SID/ACL and DPAPI profile/key recovery. The process-local event simplification does not make the Host production-ready.
+
 ## SCM stop-signal failure caveat — 2026-11-29
 
 - Added `test_stop_signal_failure_returns_control_error_and_fails_closed` (test commit `e5dac37c512e47380d877bea411aa43d9dbc4456`). It verifies a SetEvent-like failure is returned to SCM as ERROR_GEN_FAILURE and that a service body which independently returns is not reported as a clean stop.
