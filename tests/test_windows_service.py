@@ -12,6 +12,8 @@ from qqbot_host.windows_service import (
     SERVICE_START_PENDING,
     SERVICE_STOPPED,
     SERVICE_STOP_PENDING,
+    INFINITE,
+    _NativeStopSignal,
     WindowsServiceError,
     run_windows_service,
 )
@@ -52,6 +54,36 @@ class FakeApi:
         return True
     def last_error(self, message):
         return OSError(message)
+
+class FakeWaitApi:
+    def __init__(self):
+        self.timeout_ms = None
+        self.closed = []
+    def wait_for_single_object(self, handle, timeout_ms):
+        self.timeout_ms = timeout_ms
+        return 0x102
+    def close_handle(self, handle):
+        self.closed.append(handle)
+        return True
+    def last_error(self, message):
+        return OSError(message)
+
+
+class WindowsServiceWaitTimeoutTests(unittest.TestCase):
+    def test_large_integer_timeout_is_clamped_without_float_overflow(self):
+        api = FakeWaitApi()
+        signal = _NativeStopSignal(api, 123)
+        self.assertFalse(signal.wait(10 ** 1000))
+        self.assertEqual(api.timeout_ms, INFINITE - 1)
+
+    def test_non_finite_float_timeouts_are_rejected(self):
+        api = FakeWaitApi()
+        signal = _NativeStopSignal(api, 123)
+        for timeout in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    signal.wait(timeout)
+
 
 class WindowsServiceLifecycleTests(unittest.TestCase):
     def test_normal_start_stop_reports_ordered_status_and_closes_signal(self):
