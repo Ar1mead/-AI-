@@ -3,9 +3,9 @@
 **最后核对：** 2026-11-29（UTC+08:00）  
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  
-**最近 SCM 源码修复提交：** `833d1727720ff9219cf284231afa380f667cd48e`（修复 STOP callback 唤醒 service body 时的状态读取竞态）  
-**最近 SCM 测试提交：** `75f1fd0e4bb9346373a96be2c0ff069ba45b23d0`（15 项 fake-SCM 测试，含跨线程退出竞态回归；尚未执行）  
-**最近设计文档提交：** `df7da4c66baea999b1cf5a336a789ef2833686e4`  
+**最近 SCM 源码修复提交：** `833d1727720ff9219cf284231afa380f667cd48e`、`989cf3eed7b4811eda78b84fd9df579afac94655`（分别修复 STOP 唤醒退出竞态、callback 异常记录与 STOPPED 状态竞态）  
+**最近 SCM 测试提交：** `efcb943c5a44b68833132592a438ed49babd156a`（16 项 fake-SCM 测试，含两项跨线程竞态回归；尚未执行）  
+**最近设计文档提交：** `7b609cb27238661f328ecf1600164c9cff1bcc82`  
 **分支 HEAD 规则：** 本文件提交本身会推进分支；每个窗口必须从 GitHub PR #1 实时读取 head SHA，不得将本文记录的历史 SHA 当作当前 HEAD。  
 **最近历史 CI 基线：** Run #828 / `3b30c13f63673764c627a56741ddbe41fa0b2042`（Ubuntu/Windows 均通过，各发现 663 项测试；不覆盖本轮 Host 代码）  
 **Run #828 验证的代码/CI head：** `3b30c13f63673764c627a56741ddbe41fa0b2042`（完整矩阵通过；后续 `01963ced`、`6dc19ce` 为文档提交）  
@@ -13,6 +13,37 @@
 **PR：** #1 — Open / Draft / Unmerged，base=`main`  
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
+
+## 1.10 SCM callback failure / terminal status race 修复 — 2026-11-29
+
+**本节最后核对时的 GitHub 状态：**
+- PR #1 head：`422600c38b952b9c9245c87549d62191dd066b83`（本交接文档提交前；本文件更新后必须重新查询）。
+- PR #1：Open / Draft / Unmerged；base=`main`；head branch=`feature/csd-cognitive-memory-slice`；mergeable=false。
+- 对该 head 的 PR-triggered workflow runs 查询返回空数组。不能据此断言没有 push-triggered run，也不能推断 Billing/runner 额度。
+- 没有触发 Actions、rerun 或 workflow_dispatch；没有做任何 PR 状态、base、merge 或历史改写操作。
+
+**第二个并发问题及修复：**
+- STOP callback 在 `SERVICE_STOP_PENDING` 发布失败时，原先会先退出 lifecycle lock，再把异常追加到 `callback_errors`。被 event 唤醒的 service body 可能先进入 finalizer，提前读取空的错误列表并把 `SERVICE_STOPPED` 发布成成功。
+- 现在整个 control-handler 逻辑和 callback exception recording 都在 lifecycle lock 内；finalizer 也在同一把锁内读取 `callback_errors` 并发布终态。这样失败记录不会落后于 STOPPED 状态发布。
+- Source commit：`989cf3eed7b4811eda78b84fd9df579afac94655`。
+- Test commit：`efcb943c5a44b68833132592a438ed49babd156a`。
+- 当前 SCM focused suite 共 16 项测试；新增测试模拟 callback 在 body 被唤醒并返回时，STOP_PENDING 上报失败的并发交错。
+- Host design contract 新增 §33.5，记录 callback failure / terminal status 必须共享 lifecycle lock。
+
+**验证边界不变：**
+- 16 项测试尚未执行；当前执行容器只有 Python 3.13.5、没有 CPython 3.12、没有完整仓库 checkout。GitHub 浅克隆此前在 DNS 阶段失败。
+- 没有 Windows 原生 SCM callback ABI / SERVICE_STATUS layout / service install-start-stop-restart 验证。
+- workflow 仍未包含 `qqbot_host/**`、`tests/test_windows_service.py`、`pyproject.toml` path filters；compileall 未包含 `qqbot_host`，没有 SCM focused test step。
+- Actions billing/runner availability 未经核实；不要启用付费额度或擅自触发 Actions。
+
+**下一步：**
+1. 下窗口开始先重新读取两份项目文档和两份设计文档，实时核对 PR head/state/base。
+2. 先取得完整仓库 + CPython 3.12，执行 16 项 SCM focused tests 和 compileall。
+3. 真实执行后再调整 workflow path filters、compileall 和 focused test step；触发 hosted CI 前确认零费用 runner 可用。
+4. 再做 Windows 11 原生 SCM/ABI、服务生命周期、service SID、ACL、DPAPI 检查。
+5. 这些门槛通过前，不实现 production Host composition，不连接远程 Reviewer Provider。
+
+PR #1 继续保持 Open / Draft / Unmerged、base=main。禁止未经明确授权 merge、close、Ready 转换、改 base、rebase、force-push、重写历史或 sync fork。
 
 ## 1.9 SCM stop-callback/body-exit race 修复与交接状态纠正 — 2026-11-29
 
