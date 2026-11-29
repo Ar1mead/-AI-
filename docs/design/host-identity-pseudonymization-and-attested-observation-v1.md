@@ -660,3 +660,69 @@ Important limitations:
 Implementation consequence: keep IdentityKeyProvider and AttestationSigner in the trusted host process; give the worker only the minimal read request and stdio transport. Give CSD only the AttestationVerifier backed by pinned public keys. The host must reject any future launch-plan/environment change that introduces secret-bearing variables or handles.
 
 This is a static source review, not evidence of a live DSH/SurfCore production connection or a completed end-to-end security test.
+
+
+## 23. Worker production execution-chain audit — 2026-11-29
+
+### 23.1 Scope and evidence boundary
+
+Static review was performed against the live feature-branch tree at pre-audit HEAD `414a2633307bfcc9d90db520181460798b027924`. The complete Git tree contains 169 tracked paths. Production Python modules are limited to the adapter, worker-backend, CSD, and Life Engine packages; there is no DSH/SurfCore application entrypoint, runtime composition root, plugin loader, or deployed SurfCore package source in this repository. The separate `integrations/surfcore-qq-journal/` directory is a local JSONL reference implementation, not the production worker ingress.
+
+This absence is decisive: repository code can prove the presence and behavior of isolated components, but cannot prove how the external DSH/SurfCore installation constructs or invokes them. No local DSH/SurfCore process was available to inspect in this static audit.
+
+### 23.2 Actual repository call chain
+
+The repository currently implements these disconnected pieces:
+
+1. `ObservationAdapterRegistry.register()/observe()` is an in-process registry/dispatcher. Its module docstring explicitly says it is not a process sandbox and registered adapters are host-loaded trusted code.
+2. `WorkerBackedObservationAdapter` receives an already-constructed `WorkerHost`. It does not create an executor or process.
+3. `WorkerHost` receives a required injected `WorkerExecutor` object and calls its `execute(payload, timeout_seconds, max_response_bytes)` method. It explicitly creates no subprocess or sandbox. It validates response bytes/protocol and maps them into an `ObservationResult`.
+4. `worker_entrypoint.py` is the fixed child-side offline dispatch program. It reads one bounded request from stdin, uses the fixed `DISPATCH_TABLE`, and writes one response to stdout. It is not a process launcher.
+5. Windows backend modules provide low-level primitives: runtime bundle verification/staging, environment construction, AppContainer profile/capability structures, ACLs, Job Objects, stdio pipes, suspended `CreateProcessW` launch, and bounded stdio supervision. `launch_appcontainer_worker()` is a function, not a `WorkerExecutor` implementation or application factory.
+6. `adapters/csd_mapping.py` maps an `ObservationEvidence` into a v2 `CognitiveEvent`. It does not append it. No production composition layer connects this mapping, WorkerHost, a concrete executor and the typed CSD store.
+
+The checked-in WorkerHost tests instantiate a `FakeWorkerExecutor`; they prove the injected protocol orchestration only. The source tree contains no concrete production `WorkerExecutor` and no construction call that assembles `WorkerHost` with the Windows process/AppContainer primitives.
+
+### 23.3 Answers to the production-path questions
+
+**Q1 — Does the production path really create an isolated process?**
+
+Not proven; no production process-creation caller exists in the repository. The Windows `launch_appcontainer_worker()` primitive does call `CreateProcessW` with `CREATE_SUSPENDED`, assigns the process to the Job Object before resuming its thread, and uses an explicit inherited-handle list. This is a low-level implementation, not proof that DSH/SurfCore invokes it.
+
+**Q2 — Does production actually select the Windows executor?**
+
+No concrete Windows executor or executor factory/registry is present in this repository. `WorkerHost` accepts an arbitrary injected object satisfying the protocol. The checked-in tests use a fake executor. Therefore OS selection, platform fallback behavior and the production executor choice are all unverified. Do not describe Windows AppContainer as active in production.
+
+**Q3 — Can plugins/Workers reach identity keys or signing services?**
+
+No identity HMAC provider, Ed25519 signer, keyring, secret-storage service or attestation implementation exists yet, so there is no repository implementation for a Worker to call. The current Windows environment builder rejects unknown variables and its allowlist does not include key-specific variables. The launcher explicitly supplies only the three child stdio handles through its inherited-handle list; AppContainer setup supports an empty capability set. These are useful least-privilege controls in the component code.
+
+However, the external production composition and runtime token/ACL/handle state are not available here. It is therefore not possible to prove what external DSH/SurfCore host services, files, handles or IPC endpoints are reachable in the installed application. Keep key services out of Worker composition entirely; do not pass key bytes, signer objects, credential handles, CSD paths/handles or key-provider IPC endpoints to the worker.
+
+**Q4 — Can a WorkerResponse enter CSD without Host validation?**
+
+There is no implemented WorkerResponse-to-CSD production call chain to inspect. Within the isolated orchestration code, `WorkerHost` decodes the response, enforces protocol/request binding, and constructs an `ObservationResult`; `WorkerBackedObservationAdapter` additionally checks evidence platform and target. The worker process itself receives only bounded request bytes and returns bytes over stdio; it has no CSD store object in this protocol.
+
+There is nevertheless an important separate trust gap: `CognitiveMemoryStore.submit_event()` is a public in-process API that accepts supported observation v1/v2 events after schema/hash checks, without Host attestation. `observation_evidence_to_csd_event()` can construct such a v2 event from an `ObservationEvidence`. Any code already holding a CSD store reference can construct/map and submit an observation event without passing through WorkerHost. This is not evidence that an untrusted child process currently has that reference; it means the v1/v2 persistence API itself does not establish Host provenance. The planned v3 public-submit rejection and dedicated verified Host-ingestion capability remain necessary.
+
+### 23.4 Warning, result metadata and coverage-note flow
+
+- **Warnings:** worker protocol decoding copies `WorkerResponse.warnings` unchanged into `ObservationResult.warnings`. Count and string length are bounded, but the text is not privacy-filtered. No current CSD mapper field persists warnings, and no production caller/logging route is present in this repository. Do not forward or persist worker warning strings on the future v3 path; map recognized conditions to Host-authored allowlisted codes.
+- **Result metadata:** `WorkerHost.observe_with_metadata()` returns the worker's bounded scalar metadata unchanged in `WorkerHostResult.result_metadata`. The ordinary `WorkerHost.observe()` / `WorkerBackedObservationAdapter.observe()` path discards that metadata, but callers using the detailed method can receive it. The SurfCore metadata validator checks the expected QQ cursor schema and checkpoint relationship; it does not pseudonymize identifiers. No production cursor persistence/ingestion caller exists here.
+- **Coverage notes:** unlike warnings and result metadata, coverage notes are carried in `ObservationEvidence`, serialized by the worker protocol, mapped by `observation_evidence_to_csd_event()` into the v2 payload, and accepted as arbitrary non-empty strings by the v2 CSD schema. Thus a caller that maps and submits the event can durably persist free-form worker-originated notes. They are bounded structurally but not constrained to a safe vocabulary. Exclude them from v3 durable/reviewer projections or replace them with Host-authored allowlisted values.
+- **Raw identifiers:** the v2 mapper also copies structured account/context/actor/parent/external/source/artifact references and observation IDs into the event. That is legacy v2 behavior, not pseudonymization. Do not present v2 as satisfying the Stage 1A identity privacy boundary.
+
+### 23.5 Audit disposition and next gate
+
+| Question | Repository finding | Production status |
+|---|---|---|
+| Process creator | Low-level Windows `CreateProcessW` helper exists; no caller/factory | Unverified |
+| Windows executor selection | No concrete `WorkerExecutor` or production composition root | Not implemented in repository |
+| Worker key access | No key services exist; environment/handle controls are restrictive | External runtime reachability unverified |
+| WorkerResponse -> CSD | No direct production wiring; public v1/v2 CSD append can be called by other in-process code without attestation | Host provenance not enforced for v1/v2 |
+| Warnings | Forwarded unchanged to ObservationResult; not currently mapped to CSD | No production persistence caller found |
+| Result metadata | Returned unchanged by detailed WorkerHost API; ordinary observe path drops it | No production persistence caller found |
+| Coverage notes | Mapped into v2 CSD payload and schema-accepted | Can be durably persisted through v2 mapping + public submit |
+
+No code or test files were changed in this audit. No tests were run. This is a static repository audit, not a DSH/SurfCore runtime or AppContainer token/ACL verification. The next implementation gate is to define one trusted Host composition/ingestion boundary and ensure only it can convert validated worker output into attested CSD v3 events; keep v1/v2 explicitly legacy/unattested and close any unintended direct-ingress route. Before implementing that boundary, obtain the external DSH/SurfCore composition details or a local runtime trace so the integration point is not guessed.
+
