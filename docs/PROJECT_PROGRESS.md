@@ -8,10 +8,12 @@
 - Next: acquire a real CPython 3.12 complete checkout, run `python -m unittest discover -s tests -p test_windows_service.py -v` and `python -m compileall -q qqbot_host tests`; only then decide whether to amend workflow filters/steps after confirming zero-cost runner availability. Native Windows SCM callback ABI, service lifecycle, service identity, ACL and DPAPI checks remain separate gates.
 - PR #1 must remain Open / Draft / Unmerged with base `main`. Never merge, close, mark Ready, retarget, rebase, force-push or rewrite history without explicit user approval.
 
-## Live repository and test-execution audit — 2026-11-29
+## Prior live repository and test-execution audit (superseded) — 2026-11-29
 
-- Live branch feature/csd-cognitive-memory-slice was re-fetched: HEAD is 90efa8e71e33c5807060450cdd9e52163c49fd04. The latest source/test files match the prior SCM checkpoint: qqbot_host/windows_service.py uses threading.Event, contains no Kernel32 CreateEvent/SetEvent/WaitForSingleObject/CloseHandle bindings, and tests/test_windows_service.py contains 14 test methods.
-- PR #1 was re-fetched from the Pull Requests API: state=open, draft=true, merged=false, base=main, head=feature/csd-cognitive-memory-slice, head SHA matches the live branch. No PR state, base, or history was changed.
+The following records the previous audit snapshot at HEAD `90efa8e71e33c5807060450cdd9e52163c49fd04`. It is retained as history only. A later documentation-only commit advanced the branch to `c95923799d54859f94502a1015db905959ba1415`; subsequent SCM race-fix and documentation commits are recorded in the newer section above. Do not use this historical SHA or its 14-test count as current state.
+
+- At that earlier snapshot, `qqbot_host/windows_service.py` used `threading.Event`, had no Kernel32 CreateEvent/SetEvent/WaitForSingleObject/CloseHandle bindings, and `tests/test_windows_service.py` contained 14 test methods.
+- PR #1 was then Open / Draft / Unmerged with base=main and head matching that historical snapshot. No PR state, base, or history was changed.
 - Latest ten repository Actions runs currently end at Run #828. Run #828 completed successfully on both Ubuntu and Windows and executed the complete workflow, including full test discovery; it tested only old commit 3b30c13f63673764c627a56741ddbe41fa0b2042, not current SCM code. No run exists in the returned recent-run list for current HEAD.
 - The current workflow file blob is 1a0584c954132495266bb32f0d90609963dc1a05. Its compile step is python -m compileall -q adapters core tests; it omits qqbot_host. Its path filters omit qqbot_host/**, tests/test_windows_service.py, and root pyproject.toml; no focused SCM test step exists. Do not treat Run #828 as SCM verification.
 - Attempted a shallow clone of the live branch in the available execution container. It failed before checkout because the container could not resolve github.com (DNS/network failure). The available interpreter is Python 3.13.5, not the repository's required CPython 3.12. Therefore the 14 tests were not run; no partial or simulated test result is claimed.
