@@ -507,11 +507,17 @@ store.submit_event(Event(
             self.assertEqual(reopened.get_state_snapshot()["state"]["accepted_event_count"], 1)
 
     def test_concurrent_connection_bootstrap_without_writes(self):
+        # This test exercises concurrent bootstrap specifically in WAL mode.
+        # Pass journal_mode explicitly instead of relying on the store default
+        # (which is now DELETE to avoid a Windows WAL write race).
         self.store.close()
+        with CSDStore(self.db_path, journal_mode="WAL") as initializer:
+            initializer._connection.execute("PRAGMA journal_mode")
 
         def open_and_close(index):
             try:
-                with CSDStore(self.db_path, busy_timeout_ms=10000) as candidate:
+                with CSDStore(self.db_path, busy_timeout_ms=10000,
+                              journal_mode="WAL") as candidate:
                     return candidate._connection.execute(
                         "PRAGMA journal_mode"
                     ).fetchone()[0]

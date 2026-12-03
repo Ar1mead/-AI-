@@ -287,7 +287,7 @@ class CognitiveMotivationStoreTests(unittest.TestCase):
         self.store = CognitiveMemoryStore(self.db_path)
         after = self.store.get_state_snapshot()
         version = int(self.store._db.execute("PRAGMA user_version").fetchone()[0])
-        self.assertEqual(version, 6)
+        self.assertEqual(version, 8)
         self.assertEqual(after["event_count"], before["event_count"])
         self.assertEqual(after["state_version"], before["state_version"])
         self.assertEqual(after["accepted_memory_count"], before["accepted_memory_count"])
@@ -372,10 +372,10 @@ class CognitiveMotivationStoreTests(unittest.TestCase):
             [],
         )
 
-    def test_fresh_schema_is_v6(self):
+    def test_fresh_schema_is_v8(self):
         self.assertEqual(
             int(self.store._db.execute("PRAGMA user_version").fetchone()[0]),
-            6,
+            8,
         )
 
     def test_voluntary_choice_requires_internal_origin_and_real_choice_set(self):

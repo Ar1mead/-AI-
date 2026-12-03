@@ -1765,7 +1765,7 @@ class CSDGoalActivationTests(unittest.TestCase):
         db.close()
         self.store = CognitiveMemoryStore(self.path)
         version = int(self.store._db.execute("PRAGMA user_version").fetchone()[0])
-        self.assertEqual(version, 6)
+        self.assertEqual(version, 8)
         self.assertIsNotNone(self.store._db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='goal_pause_resume_proposals'"
         ).fetchone())
@@ -1805,7 +1805,7 @@ class CSDGoalActivationTests(unittest.TestCase):
         db.close()
         self.store = CognitiveMemoryStore(self.path)
         version = int(self.store._db.execute("PRAGMA user_version").fetchone()[0])
-        self.assertEqual(version, 6)
+        self.assertEqual(version, 8)
         index = self.store._db.execute(
             "SELECT sql FROM sqlite_master WHERE type='index' "
             "AND name='idx_events_event_type_sequence'"
@@ -1844,7 +1844,7 @@ class CSDGoalActivationTests(unittest.TestCase):
         db.close()
         self.store = CognitiveMemoryStore(self.path)
         version = int(self.store._db.execute("PRAGMA user_version").fetchone()[0])
-        self.assertEqual(version, 6)
+        self.assertEqual(version, 8)
         self.assertIsNotNone(self.store._db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='goal_activation_proposals'"
         ).fetchone())

@@ -201,6 +201,13 @@ class CognitiveMemoryStoreTests(unittest.TestCase):
 
 
     def test_state_snapshot_is_consistent_during_concurrent_event_append(self):
+        # This test specifically exercises the WAL reader/writer overlap: a
+        # committed writer must be able to interleave while the snapshot
+        # connection holds BEGIN. DELETE mode serialises readers and writers,
+        # so this scenario is only meaningful under WAL. Use WAL explicitly
+        # instead of relying on the store's default journal mode.
+        self.store.close()
+        self.store = CognitiveMemoryStore(self.db_path, journal_mode="WAL")
         self.store.submit_event(self.observation())
         original_assert = self.store._assert_accepted_projection_consistent
 
@@ -209,7 +216,7 @@ class CognitiveMemoryStoreTests(unittest.TestCase):
             # writer between reads while the snapshot connection holds BEGIN.
             # Keep connection creation and use on this same test thread because
             # sqlite3 connections enforce thread affinity by default.
-            with CognitiveMemoryStore(self.db_path) as concurrent_store:
+            with CognitiveMemoryStore(self.db_path, journal_mode="WAL") as concurrent_store:
                 concurrent_store.submit_event(
                     self.observation(event_id="evt-observation-concurrent-snapshot")
                 )

@@ -92,7 +92,11 @@ class CSDStore:
         database_path: str | Path,
         *,
         busy_timeout_ms: int = 5000,
-        journal_mode: str = "WAL",
+        # DELETE is the default because concurrent multi-connection open/write
+        # under WAL intermittently raised SQLITE_READONLY on this Windows
+        # environment (22/240 failures vs 0/240 with DELETE). WAL remains
+        # selectable and is still covered by its own tests.
+        journal_mode: str = "DELETE",
         synchronous: str = "FULL",
     ) -> None:
         if busy_timeout_ms < 0:

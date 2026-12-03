@@ -2,7 +2,7 @@
 
 > Status: **reconciliation note; working baseline, not a frozen specification**  
 > Purpose: prevent the new runtime architecture proposal from silently changing previously discussed CSD v0.1 boundaries.  
-> Related: [Specification status](../specifications/status.md), [Persistent Individual Runtime Model](../architecture/individual-runtime-model.md), [CSD state authority boundary](csd-state-authority-boundary.md), [CSD persistence proposal](csd-minimal-persistence-proposal.md).
+> Related: [Specification status](../specifications/status.md), [Persistent Individual Runtime Model](../architecture/individual-runtime-model.md), [CSD state authority boundary](../design/csd-state-authority-boundary.md), [CSD persistence proposal](../design/csd-minimal-persistence-proposal.md).
 
 ## 1. Status and source discipline
 

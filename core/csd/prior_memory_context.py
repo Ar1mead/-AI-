@@ -8,9 +8,12 @@ from typing import Any, Mapping, Sequence
 
 CONTEXT_SCHEMA_VERSION = 1
 SELECTOR_ALGORITHM_VERSION = "unicode-lexical-overlap-v1"
-DEFAULT_MAX_ITEMS = 8
+# Defaults widened 2026-12-01: the previous 8 items / 8000 chars over-limited
+# recall for a growing memory store. All three remain explicit parameters, so
+# callers can narrow them again per model context budget.
+DEFAULT_MAX_ITEMS = 20
 DEFAULT_PER_ITEM_CHARS = 1200
-DEFAULT_TOTAL_CHARS = 8000
+DEFAULT_TOTAL_CHARS = 16000
 
 
 class PriorMemoryContextError(ValueError):
@@ -265,3 +268,96 @@ def build_prior_memory_context(
     if _encoded_size(result) > total_chars:
         raise PriorMemoryContextError("context metadata exceeds total character budget")
     return result
+
+
+def build_prior_memory_context_hybrid(
+    memories: Sequence[Mapping[str, Any]],
+    observation_text: str,
+    *,
+    state_version: int,
+    semantic_provider: Any,
+    max_items: int = DEFAULT_MAX_ITEMS,
+    per_item_chars: int = DEFAULT_PER_ITEM_CHARS,
+    total_chars: int = DEFAULT_TOTAL_CHARS,
+    rrf_k: int = 60,
+) -> dict[str, Any]:
+    """Hybrid lexical + semantic selection with reciprocal-rank fusion.
+
+    The lexical path is the auditable baseline; the semantic path widens recall
+    with cosine similarity. Both rankings are fused by RRF (1/(k+rank)), which
+    does not require the two score scales to be comparable. Every returned
+    record keeps the same provenance/truncation contract as the lexical-only
+    builder, plus a ``retrieval`` field describing how it was surfaced.
+
+    If ``semantic_provider`` raises, the caller decides whether to fall back;
+    this function does not swallow embedding failures.
+    """
+    from .semantic_retrieval import rank_by_semantic_similarity
+
+    lexical = build_prior_memory_context(
+        memories, observation_text, state_version=state_version,
+        max_items=max(len(memories) if isinstance(memories, Sequence) else 0, max_items),
+        per_item_chars=per_item_chars, total_chars=total_chars,
+    )
+    lexical_ids = [m["memory_id"] for m in lexical["memories"]]
+
+    semantic_ranked = rank_by_semantic_similarity(
+        observation_text, memories, semantic_provider
+    )
+    semantic_ids = [m["memory_id"] for m, _ in semantic_ranked]
+
+    def rrf_score(rank: int) -> float:
+        return 1.0 / (rrf_k + rank + 1)
+
+    fused: dict[str, float] = {}
+    for rank, mid in enumerate(lexical_ids):
+        fused[mid] = fused.get(mid, 0.0) + rrf_score(rank)
+    for rank, mid in enumerate(semantic_ids):
+        fused[mid] = fused.get(mid, 0.0) + rrf_score(rank)
+
+    by_id = {m.get("memory_id"): m for m in memories if isinstance(m, Mapping)}
+    ordered = sorted(fused, key=lambda mid: (-fused[mid], str(mid)))
+
+    selected: list[dict[str, Any]] = []
+    truncated_ids: list[str] = []
+    for mid in ordered:
+        if len(selected) >= max_items:
+            break
+        raw = by_id.get(mid)
+        if raw is None:
+            continue
+        record = _record(raw, per_item_chars)
+        how = []
+        if mid in lexical_ids:
+            how.append("lexical")
+        if mid in semantic_ids:
+            how.append("semantic")
+        record["retrieval"] = "+".join(how)
+        trial = {
+            "schema_version": CONTEXT_SCHEMA_VERSION,
+            "selector_algorithm": "hybrid-lexical-semantic-rrf-v1",
+            "state_version": state_version,
+            "historical_text_is_untrusted": True,
+            "memories": selected + [record],
+            "truncated_memory_ids": truncated_ids,
+        }
+        if _encoded_size(trial) <= total_chars:
+            selected.append(record)
+            if record["truncated"]:
+                truncated_ids.append(record["memory_id"])
+            continue
+        shortened = _truncate_record(record, selected, truncated_ids, state_version, total_chars)
+        if shortened is not None:
+            shortened["retrieval"] = record["retrieval"]
+            selected.append(shortened)
+            truncated_ids.append(shortened["memory_id"])
+            break
+
+    return {
+        "schema_version": CONTEXT_SCHEMA_VERSION,
+        "selector_algorithm": "hybrid-lexical-semantic-rrf-v1",
+        "state_version": state_version,
+        "historical_text_is_untrusted": True,
+        "memories": selected,
+        "truncated_memory_ids": truncated_ids,
+    }

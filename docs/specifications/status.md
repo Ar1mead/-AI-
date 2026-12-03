@@ -55,7 +55,8 @@ See:
 - `docs/design/life-engine-csd-event-contract.md`
 - `docs/design/motivation-signal-formation-and-lifecycle.md`
 - `docs/design/motivation-signal-test-contract.md`
-- `docs/design/motivation-signal-csd-integration-contract.md`\n- `tests/test_motivation_synthesis.py`
+- `docs/design/motivation-signal-csd-integration-contract.md`
+- `tests/test_motivation_synthesis.py`
 - `docs/design/motivation-and-life-engine-test-contract.md`
 - `core/life_engine/README.md`
 

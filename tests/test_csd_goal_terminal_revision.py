@@ -1,0 +1,138 @@
+"""Integration tests for the CSD goal terminal-outcome event family."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+import unittest
+
+from core.csd.cognitive import CognitiveEvent, CognitiveMemoryStore
+from core.csd.goal_terminal_revision import (
+    GOAL_TERMINAL_DECISION_EVENT,
+    GOAL_TERMINAL_PROPOSAL_EVENT,
+)
+from tests.test_csd_goals import add_internal_signal, goal_event
+
+
+def envelope(event_id, event_type, source, payload, at="2026-12-03T10:00:00+00:00"):
+    return CognitiveEvent(
+        event_id=event_id, occurred_at=at, correlation_id=f"test:{event_id}",
+        event_type=event_type, source=source, payload=payload,
+    )
+
+
+def resolution_evidence(event_id, subject="topic:test"):
+    return envelope(
+        event_id, "experience.interaction_choice_recorded.v1",
+        "interaction-adapter:test", {
+            "encounter_id": f"enc-{event_id}", "subject_ref": subject,
+            "evidence_kind": "resolution", "origin": "internal_state",
+            "context": "goal outcome confirmed", "meaningful_alternatives": False,
+            "choice_set_refs": [], "selected_ref": None,
+            "origin_event_id": None, "related_event_id": None,
+            "adapter": {"component": "test", "version": "0.1"},
+            "session_scope": "test",
+        },
+    )
+
+
+def terminal_proposal(proposal_id, goal_id, goal_version, evidence, action, based_on,
+                      *, successor=None, statement=None, scope=None):
+    return envelope(
+        f"evt-term-{proposal_id}", GOAL_TERMINAL_PROPOSAL_EVENT,
+        "goal-terminal-proposal:test", {
+            "proposal_id": proposal_id, "target_goal_id": goal_id,
+            "expected_goal_version": goal_version, "action": action,
+            "statement": statement, "scope": scope, "successor_goal_id": successor,
+            "evidence_event_ids": evidence, "reason": "outcome evidence confirms end state",
+            "origin": {"component": "test", "version": "0.1"},
+            "based_on": {"state_version": based_on},
+        },
+    )
+
+
+class GoalTerminalRevisionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = CognitiveMemoryStore(Path(self.temp.name) / "gt.sqlite3")
+
+    def tearDown(self):
+        self.store.close()
+        self.temp.cleanup()
+
+    def _make_candidate_goal(self):
+        signal_id = add_internal_signal(self.store, suffix="goalterm")
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(goal_event("gt-batch", [signal_id], state_version=version))
+        self.store.evaluate_goal_batch_proposal("gt-batch")
+        goal = self.store.get_goals()[0]
+        return goal["goal_id"], goal["goal_version"]
+
+    def test_satisfied_decision_and_read(self):
+        goal_id, goal_version = self._make_candidate_goal()
+        self.store.submit_event(resolution_evidence("evt-res-1"))
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(terminal_proposal(
+            "p1", goal_id, goal_version, ["evt-res-1"], "satisfied", version
+        ))
+        result = self.store.evaluate_goal_terminal_proposal("p1")
+        self.assertEqual(result["status"], "accepted", result)
+        outcomes = self.store.get_goal_outcomes()
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["status"], "satisfied")
+        self.assertEqual(outcomes[0]["goal_id"], goal_id)
+        # The originating goal projection is NOT mutated (separate family).
+        self.assertEqual(self.store.get_goal(goal_id)["status"], "candidate")
+
+    def test_abandoned_without_evidence_rejected(self):
+        goal_id, goal_version = self._make_candidate_goal()
+        version = self.store.get_state_snapshot()["state_version"]
+        # no evidence events -> proposal validation rejects at submit
+        with self.assertRaises(ValueError):
+            self.store.submit_event(terminal_proposal(
+                "p1", goal_id, goal_version, [], "abandoned", version
+            ))
+
+    def test_superseded_requires_successor(self):
+        goal_id, goal_version = self._make_candidate_goal()
+        self.store.submit_event(resolution_evidence("evt-res-2"))
+        version = self.store.get_state_snapshot()["state_version"]
+        with self.assertRaises(ValueError):
+            self.store.submit_event(terminal_proposal(
+                "p1", goal_id, goal_version, ["evt-res-2"], "superseded", version
+            ))
+
+    def test_revision_keeps_history(self):
+        goal_id, goal_version = self._make_candidate_goal()
+        self.store.submit_event(resolution_evidence("evt-res-3"))
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(terminal_proposal(
+            "p1", goal_id, goal_version, ["evt-res-3"], "revision", version,
+            scope="narrowed scope",
+        ))
+        result = self.store.evaluate_goal_terminal_proposal("p1")
+        self.assertEqual(result["status"], "accepted", result)
+        versions = self.store._db.execute(
+            "SELECT outcome_version FROM goal_terminal_outcomes WHERE outcome_id=? ORDER BY outcome_version",
+            (goal_id,),
+        ).fetchall()
+        self.assertEqual([v[0] for v in versions], [2])  # current goal v1 -> outcome v2
+        self.assertEqual(self.store.get_goal_outcome(goal_id)["scope"], "narrowed scope")
+
+    def test_recovery_rebuilds_goal_terminal_projection(self):
+        goal_id, goal_version = self._make_candidate_goal()
+        self.store.submit_event(resolution_evidence("evt-res-4"))
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(terminal_proposal(
+            "p1", goal_id, goal_version, ["evt-res-4"], "satisfied", version
+        ))
+        self.store.evaluate_goal_terminal_proposal("p1")
+        before = self.store.get_goal_outcomes()
+        report = self.store.recover()
+        after = self.store.get_goal_outcomes()
+        self.assertEqual(before, after)
+        self.assertGreaterEqual(report["goal_terminal_outcomes"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

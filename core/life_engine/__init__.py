@@ -29,7 +29,19 @@ from .csd_adapter import (
     motivation_signal_from_csd,
     motivation_signals_from_csd,
 )
-from .engine import LifeEngine
+from .engine import LifeEngine, WakeConsideration
+from .wake import (
+    WakeError, WakeOpportunity,
+    create_wake_opportunity, default_disposition,
+)
+from .diary import (
+    DiaryError, WritingIntention, WritingOutcome,
+    create_intention, decide_outcome, scheduled_wake_has_no_diary,
+)
+from .diary_privacy import (
+    DiaryPrivacyError, DiaryEntryMeta, RetentionDecision,
+    can_read, can_route_to_consumer, evaluate_retention, deletion_decision,
+)
 
 __all__ = [
     "ActiveActivityState",
@@ -39,6 +51,7 @@ __all__ = [
     "GoalProposal",
     "GoalState",
     "LifeEngine",
+    "WakeConsideration",
     "CognitiveStoreLifeSnapshotReader",
     "CognitiveStoreLifeProposalSink",
     "motivation_signal_from_csd",
@@ -53,4 +66,21 @@ __all__ = [
     "MotivationSignal",
     "ValidatedLifeProposal",
     "validate_life_proposal",
+    "WakeError",
+    "WakeOpportunity",
+    "create_wake_opportunity",
+    "default_disposition",
+    "DiaryError",
+    "WritingIntention",
+    "WritingOutcome",
+    "create_intention",
+    "decide_outcome",
+    "scheduled_wake_has_no_diary",
+    "DiaryPrivacyError",
+    "DiaryEntryMeta",
+    "RetentionDecision",
+    "can_read",
+    "can_route_to_consumer",
+    "evaluate_retention",
+    "deletion_decision",
 ]

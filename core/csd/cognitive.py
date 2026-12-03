@@ -36,9 +36,22 @@ from .goals import (
     GOAL_PAUSE_RESUME_PROPOSAL_EVENT,
     GOAL_PAUSE_RESUME_DECISION_EVENT,
 )
+from .preference_revision import (
+    CognitivePreferenceMixin,
+    PREFERENCE_DECISION_EVENT,
+    PREFERENCE_DECISION_SOURCE,
+    PREFERENCE_PROPOSAL_EVENT,
+)
+from .goal_terminal_revision import (
+    CognitiveGoalTerminalMixin,
+    GOAL_TERMINAL_DECISION_EVENT,
+    GOAL_TERMINAL_DECISION_SOURCE,
+    GOAL_TERMINAL_PROPOSAL_EVENT,
+)
+from .affect_state import build_affect_snapshot
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 8
 OBSERVATION_EVENT = "experience.observation_recorded.v1"
 OBSERVATION_EVENT_V2 = "experience.observation_recorded.v2"
 PROPOSAL_EVENT = "cognition.memory_candidate_proposed.v1"
@@ -156,7 +169,7 @@ def _nonempty(value: Any, name: str) -> str:
     return value
 
 
-class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin, CognitiveGoalMixin):
+class CognitiveMemoryStore(CognitiveMotivationMixin, CognitivePreferenceMixin, CognitiveGoalTerminalMixin, CognitiveGoalLifecycleMixin, CognitiveGoalMixin):
     """Single event stream with rebuildable proposal and accepted-memory views."""
 
     def _raise_cognitive_integrity(self, message: str) -> None:
@@ -167,7 +180,10 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
         database_path: str | Path,
         *,
         busy_timeout_ms: int = 5000,
-        journal_mode: str = "WAL",
+        # DELETE is the default because concurrent multi-connection WAL writes
+        # intermittently raised SQLITE_READONLY on this Windows environment.
+        # WAL remains selectable for callers that need reader/writer overlap.
+        journal_mode: str = "DELETE",
         synchronous: str = "FULL",
     ) -> None:
         if busy_timeout_ms < 0:
@@ -406,6 +422,88 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                 raise
             version = 6
 
+        if version == 6:
+            # Stage C step 1: preference/self-model revision projection tables.
+            # The event family and reducer logic are added in later steps; the
+            # tables are created empty here so schema is forward-ready.
+            try:
+                self._db.executescript(
+                    """
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE IF NOT EXISTS preference_proposals (
+                        proposal_id TEXT PRIMARY KEY,
+                        proposal_digest TEXT NOT NULL,
+                        proposal_event_id TEXT NOT NULL,
+                        proposal_json TEXT NOT NULL,
+                        status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected','deferred','needs_more_evidence')),
+                        decision_event_id TEXT
+                    );
+                    CREATE TABLE IF NOT EXISTS preference_versions (
+                        state_id TEXT NOT NULL,
+                        state_version INTEGER NOT NULL CHECK(state_version > 0),
+                        decision_event_id TEXT NOT NULL UNIQUE,
+                        transition_id TEXT NOT NULL UNIQUE,
+                        state_json TEXT NOT NULL,
+                        PRIMARY KEY(state_id, state_version)
+                    );
+                    CREATE TABLE IF NOT EXISTS preferences (
+                        state_id TEXT PRIMARY KEY,
+                        state_version INTEGER NOT NULL CHECK(state_version > 0),
+                        decision_event_id TEXT NOT NULL,
+                        transition_id TEXT NOT NULL UNIQUE,
+                        state_json TEXT NOT NULL
+                    );
+                    PRAGMA user_version = 7;
+                    COMMIT;
+                    """
+                )
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.rollback()
+                raise
+            version = 7
+
+        if version == 7:
+            # Stage C step 3: goal terminal-outcome event family projection tables.
+            # Goal outcome decisions are a separate family and never silently
+            # mutate the existing goals/goal_versions projections.
+            try:
+                self._db.executescript(
+                    """
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE IF NOT EXISTS goal_terminal_proposals (
+                        proposal_id TEXT PRIMARY KEY,
+                        proposal_digest TEXT NOT NULL,
+                        proposal_event_id TEXT NOT NULL,
+                        proposal_json TEXT NOT NULL,
+                        status TEXT NOT NULL CHECK(status IN ('pending','accepted','rejected','deferred','needs_more_evidence')),
+                        decision_event_id TEXT
+                    );
+                    CREATE TABLE IF NOT EXISTS goal_terminal_outcomes (
+                        outcome_id TEXT NOT NULL,
+                        outcome_version INTEGER NOT NULL CHECK(outcome_version > 0),
+                        decision_event_id TEXT NOT NULL UNIQUE,
+                        transition_id TEXT NOT NULL UNIQUE,
+                        outcome_json TEXT NOT NULL,
+                        PRIMARY KEY(outcome_id, outcome_version)
+                    );
+                    CREATE TABLE IF NOT EXISTS goal_terminal_current (
+                        outcome_id TEXT PRIMARY KEY,
+                        outcome_version INTEGER NOT NULL CHECK(outcome_version > 0),
+                        decision_event_id TEXT NOT NULL,
+                        transition_id TEXT NOT NULL UNIQUE,
+                        outcome_json TEXT NOT NULL
+                    );
+                    PRAGMA user_version = 8;
+                    COMMIT;
+                    """
+                )
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.rollback()
+                raise
+            version = 8
+
         if version != SCHEMA_VERSION:
             raise CognitiveIntegrityError(f"unsupported schema version: {version}")
 
@@ -491,6 +589,8 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             or event.event_id.startswith("csd-goal-decision:")
             or event.event_id.startswith("csd-goal-activation-decision:")
             or event.event_id.startswith("csd-goal-pause-resume-decision:")
+            or event.event_id.startswith("csd-preference-decision:")
+            or event.event_id.startswith("csd-goal-terminal-decision:")
             or event.event_id.startswith("csd-cross-episode-review:")
         ):
             raise ValueError("event_id uses a namespace reserved for CSD decisions")
@@ -503,6 +603,7 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
         if event.event_type in {
             DECISION_EVENT, MOTIVATION_DECISION_EVENT, GOAL_BATCH_DECISION_EVENT,
             GOAL_ACTIVATION_DECISION_EVENT, GOAL_PAUSE_RESUME_DECISION_EVENT,
+            PREFERENCE_DECISION_EVENT, GOAL_TERMINAL_DECISION_EVENT,
             CROSS_EPISODE_REVIEW_EVENT,
         } and not internal:
             raise ValueError("CSD decision/review events are reserved for the internal authority path")
@@ -513,12 +614,18 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             GOAL_BATCH_PROPOSAL_EVENT, GOAL_BATCH_DECISION_EVENT,
             GOAL_ACTIVATION_PROPOSAL_EVENT, GOAL_ACTIVATION_DECISION_EVENT,
             GOAL_PAUSE_RESUME_PROPOSAL_EVENT, GOAL_PAUSE_RESUME_DECISION_EVENT,
+            PREFERENCE_PROPOSAL_EVENT, PREFERENCE_DECISION_EVENT,
+            GOAL_TERMINAL_PROPOSAL_EVENT, GOAL_TERMINAL_DECISION_EVENT,
         }:
             raise ValueError(f"unsupported event type: {event.event_type}")
         if event.event_type in {DECISION_EVENT, MOTIVATION_DECISION_EVENT} and event.source != DECISION_SOURCE:
             raise ValueError("decision event source must identify CSD authority")
         if event.event_type == MOTIVATION_DECISION_EVENT and event.source != MOTIVATION_DECISION_SOURCE:
             raise ValueError("motivation decision event source must identify CSD authority")
+        if event.event_type == PREFERENCE_DECISION_EVENT and event.source != PREFERENCE_DECISION_SOURCE:
+            raise ValueError("preference decision event source must identify CSD authority")
+        if event.event_type == GOAL_TERMINAL_DECISION_EVENT and event.source != GOAL_TERMINAL_DECISION_SOURCE:
+            raise ValueError("goal terminal decision event source must identify CSD authority")
         if event.event_type in {GOAL_BATCH_DECISION_EVENT, GOAL_ACTIVATION_DECISION_EVENT, GOAL_PAUSE_RESUME_DECISION_EVENT} and event.source != GOAL_DECISION_SOURCE:
             raise ValueError("goal decision event source must identify CSD authority")
         if event.event_type == CROSS_EPISODE_REVIEW_EVENT and event.source != CROSS_EPISODE_REVIEW_SOURCE:
@@ -631,7 +738,8 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
         proposal_types = {
             PROPOSAL_EVENT, GROUNDED_PROPOSAL_EVENT, MOTIVATION_PROPOSAL_EVENT,
             GOAL_BATCH_PROPOSAL_EVENT, GOAL_ACTIVATION_PROPOSAL_EVENT,
-            GOAL_PAUSE_RESUME_PROPOSAL_EVENT,
+            GOAL_PAUSE_RESUME_PROPOSAL_EVENT, PREFERENCE_PROPOSAL_EVENT,
+            GOAL_TERMINAL_PROPOSAL_EVENT,
         }
         if event.event_type not in proposal_types:
             return
@@ -673,6 +781,8 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             GOAL_BATCH_DECISION_EVENT: (GOAL_BATCH_PROPOSAL_EVENT,),
             GOAL_ACTIVATION_DECISION_EVENT: (GOAL_ACTIVATION_PROPOSAL_EVENT,),
             GOAL_PAUSE_RESUME_DECISION_EVENT: (GOAL_PAUSE_RESUME_PROPOSAL_EVENT,),
+            PREFERENCE_DECISION_EVENT: (PREFERENCE_PROPOSAL_EVENT,),
+            GOAL_TERMINAL_DECISION_EVENT: (GOAL_TERMINAL_PROPOSAL_EVENT,),
         }
         expected_types = proposal_families.get(event.event_type)
         if expected_types is None:
@@ -881,6 +991,23 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                 raise CognitiveIntegrityError(
                     "motivation decision evidence references do not match historical proposal"
                 )
+        elif event.event_type == PREFERENCE_DECISION_EVENT:
+            proposal_payload = proposal_event["payload"]
+            expected_evidence_ids = (
+                proposal_payload["support_event_ids"]
+                + proposal_payload["counter_event_ids"]
+            )
+            if event.payload.get("evidence_event_ids") != expected_evidence_ids:
+                raise CognitiveIntegrityError(
+                    "preference decision evidence references do not match historical proposal"
+                )
+        elif event.event_type == GOAL_TERMINAL_DECISION_EVENT:
+            proposal_payload = proposal_event["payload"]
+            expected_evidence_ids = proposal_payload["evidence_event_ids"]
+            if event.payload.get("evidence_event_ids") != expected_evidence_ids:
+                raise CognitiveIntegrityError(
+                    "goal terminal decision evidence references do not match historical proposal"
+                )
         elif event.event_type in {
             GOAL_BATCH_DECISION_EVENT,
             GOAL_ACTIVATION_DECISION_EVENT,
@@ -1031,6 +1158,30 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                     f"motivation proposal identity conflict: {proposal_id}"
                 )
 
+        if event.event_type == PREFERENCE_PROPOSAL_EVENT:
+            proposal_id = _nonempty(event.payload.get("proposal_id"), "proposal_id")
+            proposal_digest = _digest(payload_json)
+            existing = db.execute(
+                "SELECT proposal_digest FROM preference_proposals WHERE proposal_id=?",
+                (proposal_id,),
+            ).fetchone()
+            if existing is not None and existing["proposal_digest"] != proposal_digest:
+                raise CognitiveIdempotencyConflict(
+                    f"preference proposal identity conflict: {proposal_id}"
+                )
+
+        if event.event_type == GOAL_TERMINAL_PROPOSAL_EVENT:
+            proposal_id = _nonempty(event.payload.get("proposal_id"), "proposal_id")
+            proposal_digest = _digest(payload_json)
+            existing = db.execute(
+                "SELECT proposal_digest FROM goal_terminal_proposals WHERE proposal_id=?",
+                (proposal_id,),
+            ).fetchone()
+            if existing is not None and existing["proposal_digest"] != proposal_digest:
+                raise CognitiveIdempotencyConflict(
+                    f"goal terminal proposal identity conflict: {proposal_id}"
+                )
+
         if event.event_type == SEMANTIC_REVIEW_EVENT:
             review_id = _nonempty(event.payload.get("review_id"), "review_id")
             prior_reviews = db.execute(
@@ -1150,6 +1301,14 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                 self._validate_motivation_proposal(
                     db, event, current_sequence=sequence, validate_state=False
                 )
+            elif event.event_type == PREFERENCE_PROPOSAL_EVENT:
+                self._validate_preference_proposal(
+                    db, event, current_sequence=sequence, validate_state=False
+                )
+            elif event.event_type == GOAL_TERMINAL_PROPOSAL_EVENT:
+                self._validate_goal_terminal_proposal(
+                    db, event, current_sequence=sequence, validate_state=False
+                )
             elif event.event_type == GOAL_BATCH_PROPOSAL_EVENT:
                 self._validate_goal_batch_proposal(event)
             elif event.event_type == GOAL_ACTIVATION_PROPOSAL_EVENT:
@@ -1167,13 +1326,14 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             elif event.event_type in {
                 DECISION_EVENT, MOTIVATION_DECISION_EVENT,
                 GOAL_BATCH_DECISION_EVENT, GOAL_ACTIVATION_DECISION_EVENT,
-                GOAL_PAUSE_RESUME_DECISION_EVENT,
+                GOAL_PAUSE_RESUME_DECISION_EVENT, PREFERENCE_DECISION_EVENT,
+                GOAL_TERMINAL_DECISION_EVENT,
             }:
                 proposal_id = _nonempty(event.payload.get("proposal_id"), "decision.proposal_id")
                 outcome = _nonempty(event.payload.get("outcome"), "decision.outcome")
                 if outcome not in {"accepted", "rejected", "deferred", "needs_more_evidence"}:
                     raise ValueError("unsupported durable decision outcome")
-                if event.event_type in {DECISION_EVENT, MOTIVATION_DECISION_EVENT}:
+                if event.event_type in {DECISION_EVENT, MOTIVATION_DECISION_EVENT, PREFERENCE_DECISION_EVENT, GOAL_TERMINAL_DECISION_EVENT}:
                     event_number = decision_number
                     if event_number is None:
                         family = event.event_type
@@ -1199,6 +1359,16 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                         MOTIVATION_DECISION_SOURCE,
                         f"csd-motivation-decision:{proposal_id}:{event_number}",
                         f"motivation-proposal:{proposal_id}",
+                    ),
+                    PREFERENCE_DECISION_EVENT: (
+                        PREFERENCE_DECISION_SOURCE,
+                        f"csd-preference-decision:{proposal_id}:{event_number}",
+                        f"preference-proposal:{proposal_id}",
+                    ),
+                    GOAL_TERMINAL_DECISION_EVENT: (
+                        GOAL_TERMINAL_DECISION_SOURCE,
+                        f"csd-goal-terminal-decision:{proposal_id}:{event_number}",
+                        f"goal-terminal-proposal:{proposal_id}",
                     ),
                     GOAL_BATCH_DECISION_EVENT: (
                         GOAL_DECISION_SOURCE,
@@ -1226,6 +1396,16 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                     MOTIVATION_DECISION_EVENT: {
                         "proposal_id", "proposal_event_id", "outcome", "policy",
                         "evidence_event_ids", "signal", "transition_id", "reason",
+                        "evaluated_state_version",
+                    },
+                    PREFERENCE_DECISION_EVENT: {
+                        "proposal_id", "proposal_event_id", "outcome", "policy",
+                        "evidence_event_ids", "state", "transition_id", "reason",
+                        "evaluated_state_version",
+                    },
+                    GOAL_TERMINAL_DECISION_EVENT: {
+                        "proposal_id", "proposal_event_id", "outcome", "policy",
+                        "evidence_event_ids", "outcome_state", "transition_id", "reason",
                         "evaluated_state_version",
                     },
                     GOAL_BATCH_DECISION_EVENT: {
@@ -1453,12 +1633,26 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
     @staticmethod
     def _validate_grounded_proposal(payload: Mapping[str, Any]) -> None:
         allowed = {"proposal_id", "memory_kind", "claims", "origin", "based_on", "operation"}
+        if "revises" in payload:
+            # ADR 0003: a revision is a new, fully-evidenced memory that points
+            # at the exact accepted claim it corrects. Adding the link does not
+            # relax evidence-grounding: the new claims still need real spans.
+            allowed = allowed | {"revises"}
         if set(payload) != allowed:
             raise ValueError("grounded proposal contains missing or unsupported fields")
         _nonempty(payload.get("proposal_id"), "proposal_id")
         _nonempty(payload.get("memory_kind"), "memory_kind")
-        if payload.get("operation") != "create":
-            raise ValueError("grounded memory v2 only supports operation=create")
+        if payload.get("operation") not in {"create", "revise"}:
+            raise ValueError("grounded memory v2 only supports operation=create or revise")
+        if "revises" in payload:
+            revises = payload["revises"]
+            if (
+                not isinstance(revises, Mapping)
+                or set(revises) != {"memory_id", "claim_id", "claim_digest"}
+            ):
+                raise ValueError("revises must contain memory_id, claim_id and claim_digest")
+            for field in ("memory_id", "claim_id", "claim_digest"):
+                _nonempty(revises.get(field), f"revises.{field}")
 
         origin = payload.get("origin")
         if not isinstance(origin, Mapping) or set(origin) != {"component", "version"}:
@@ -1797,6 +1991,20 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             )
             return
         if event.event_type in {
+            PREFERENCE_PROPOSAL_EVENT, PREFERENCE_DECISION_EVENT,
+        }:
+            self._apply_preference_projection_event(
+                db, event, sequence, internal=internal
+            )
+            return
+        if event.event_type in {
+            GOAL_TERMINAL_PROPOSAL_EVENT, GOAL_TERMINAL_DECISION_EVENT,
+        }:
+            self._apply_goal_terminal_projection_event(
+                db, event, sequence, internal=internal
+            )
+            return
+        if event.event_type in {
             GOAL_BATCH_PROPOSAL_EVENT, GOAL_BATCH_DECISION_EVENT,
             GOAL_ACTIVATION_PROPOSAL_EVENT, GOAL_ACTIVATION_DECISION_EVENT,
             GOAL_PAUSE_RESUME_PROPOSAL_EVENT, GOAL_PAUSE_RESUME_DECISION_EVENT,
@@ -1819,6 +2027,8 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
         event_types = (
             DECISION_EVENT,
             MOTIVATION_DECISION_EVENT,
+            PREFERENCE_DECISION_EVENT,
+            GOAL_TERMINAL_DECISION_EVENT,
             GOAL_BATCH_DECISION_EVENT,
             GOAL_ACTIVATION_DECISION_EVENT,
             GOAL_PAUSE_RESUME_DECISION_EVENT,
@@ -2062,6 +2272,32 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                         "accepted grounded decision failed deterministic evidence validation: "
                         + grounding_reason
                     )
+                if proposal_data.get("operation") == "revise":
+                    # ADR 0003: the target claim must be an accepted claim in the
+                    # authoritative history BEFORE this decision. Re-validate at
+                    # decision/replay time; never trust build-time checks.
+                    from .accepted_claim_references import (
+                        AcceptedClaimReferenceError,
+                        resolve_accepted_claim_reference,
+                    )
+                    revises = proposal_data.get("revises")
+                    if not isinstance(revises, Mapping):
+                        raise CognitiveIntegrityError("revision decision lacks revises link")
+                    try:
+                        resolved = resolve_accepted_claim_reference(
+                            self,
+                            memory_id=str(revises.get("memory_id", "")),
+                            claim_id=str(revises.get("claim_id", "")),
+                            expected_state_version=int(payload.get("evaluated_state_version", -1)),
+                            through_sequence=event_sequence,
+                        )
+                    except (AcceptedClaimReferenceError, KeyError, ValueError) as exc:
+                        raise CognitiveIntegrityError(
+                            "revision decision target claim is not accepted in history"
+                        ) from exc
+                    from .memory_revision import _canonical as _rev_canonical, _digest as _rev_digest
+                    if resolved.get("claim") is None or _rev_digest(_rev_canonical(resolved["claim"])) != revises.get("claim_digest"):
+                        raise CognitiveIntegrityError("revision decision claim digest mismatch")
                 memory = {
                     "memory_id": memory_id,
                     "memory_kind": proposal_data["memory_kind"],
@@ -2079,6 +2315,11 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                     "semantic_review_event_ids": semantic_review_event_ids,
                     "semantic_review_status": semantic_review_status,
                 }
+                if proposal_data.get("operation") == "revise":
+                    # ADR 0003: persist the revision link on the accepted memory
+                    # so current-view/history-chain readers can follow it.
+                    memory["operation"] = "revise"
+                    memory["revises"] = dict(proposal_data["revises"])
             else:
                 memory = {
                     "memory_id": memory_id,
@@ -2470,7 +2711,8 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             decision_types = {
                 DECISION_EVENT, MOTIVATION_DECISION_EVENT,
                 GOAL_BATCH_DECISION_EVENT, GOAL_ACTIVATION_DECISION_EVENT,
-                GOAL_PAUSE_RESUME_DECISION_EVENT,
+                GOAL_PAUSE_RESUME_DECISION_EVENT, PREFERENCE_DECISION_EVENT,
+                GOAL_TERMINAL_DECISION_EVENT,
             }
             decision_number = _decision_number
             if event.event_type in decision_types:
@@ -2507,6 +2749,16 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                         "evidence_event_ids", "signal", "transition_id", "reason",
                         "evaluated_state_version",
                     },
+                    PREFERENCE_DECISION_EVENT: {
+                        "proposal_id", "proposal_event_id", "outcome", "policy",
+                        "evidence_event_ids", "state", "transition_id", "reason",
+                        "evaluated_state_version",
+                    },
+                    GOAL_TERMINAL_DECISION_EVENT: {
+                        "proposal_id", "proposal_event_id", "outcome", "policy",
+                        "evidence_event_ids", "outcome_state", "transition_id", "reason",
+                        "evaluated_state_version",
+                    },
                     GOAL_BATCH_DECISION_EVENT: {
                         "proposal_id", "proposal_event_id", "outcome", "policy",
                         "evaluated_state_version", "transitions", "reason",
@@ -2537,6 +2789,18 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                     )
                     expected_correlation_id = f"motivation-proposal:{proposal_id}"
                     expected_source = MOTIVATION_DECISION_SOURCE
+                elif event.event_type == PREFERENCE_DECISION_EVENT:
+                    expected_event_id = (
+                        f"csd-preference-decision:{proposal_id}:{decision_number}"
+                    )
+                    expected_correlation_id = f"preference-proposal:{proposal_id}"
+                    expected_source = PREFERENCE_DECISION_SOURCE
+                elif event.event_type == GOAL_TERMINAL_DECISION_EVENT:
+                    expected_event_id = (
+                        f"csd-goal-terminal-decision:{proposal_id}:{decision_number}"
+                    )
+                    expected_correlation_id = f"goal-terminal-proposal:{proposal_id}"
+                    expected_source = GOAL_TERMINAL_DECISION_SOURCE
                 else:
                     goal_identity = {
                         GOAL_BATCH_DECISION_EVENT: (
@@ -2731,6 +2995,11 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                     "semantic_review_event_ids": payload["semantic_review_event_ids"],
                     "semantic_review_status": payload["semantic_review_status"],
                 }
+                if proposal_data.get("operation") == "revise":
+                    # ADR 0003: mirror _apply_decision's persisted revision link
+                    # when reconstructing the authoritative projection.
+                    memory["operation"] = "revise"
+                    memory["revises"] = dict(proposal_data["revises"])
             else:
                 memory = {
                     "memory_id": memory_id,
@@ -2905,6 +3174,24 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             })
         return reviews
 
+    def get_affect_and_drives(self) -> dict[str, Any]:
+        """Return the current affect/drive view over accepted motivation signals.
+
+        Affect is already authoritative motivation state (a signal kind in the
+        motivation event family), so this is a read-only aggregation -- not a
+        new state family. The view keeps affect marked transient so a passing
+        mood can never be mistaken for a stable preference. It does not change
+        get_life_signal_snapshot's strict field set used by the Life Engine.
+        """
+        with self._read_tx() as db:
+            state_version = self._authoritative_state_version(db)
+            self._assert_motivation_projection_consistent()
+            rows = db.execute(
+                "SELECT signal_json FROM motivation_signals ORDER BY rowid"
+            ).fetchall()
+            signals = [json.loads(row["signal_json"]) for row in rows]
+            return build_affect_snapshot(signals, source_version=state_version).payload()
+
     def get_life_signal_snapshot(self) -> dict[str, Any]:
         """Return one integrity-checked, transactionally consistent Life Engine read.
 
@@ -2945,6 +3232,8 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             ).fetchone()[0])
             goal_count = int(db.execute("SELECT COUNT(*) FROM goals").fetchone()[0])
             goal_version_count = int(db.execute("SELECT COUNT(*) FROM goal_versions").fetchone()[0])
+            preference_count = int(db.execute("SELECT COUNT(*) FROM preferences").fetchone()[0])
+            preference_version_count = int(db.execute("SELECT COUNT(*) FROM preference_versions").fetchone()[0])
             memory_consistent = True
             try:
                 self._assert_accepted_projection_consistent()
@@ -2972,6 +3261,9 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                 "motivation_signal_count": motivation_signal_count,
                 "motivation_signal_version_count": motivation_signal_version_count,
                 "motivation_proposal_count": int(db.execute("SELECT COUNT(*) FROM motivation_proposals").fetchone()[0]),
+                "preference_count": preference_count,
+                "preference_version_count": preference_version_count,
+                "preference_proposal_count": int(db.execute("SELECT COUNT(*) FROM preference_proposals").fetchone()[0]),
                 "goal_activation_proposal_count": int(db.execute("SELECT COUNT(*) FROM goal_activation_proposals").fetchone()[0]),
                 "goal_pause_resume_proposal_count": int(db.execute("SELECT COUNT(*) FROM goal_pause_resume_proposals").fetchone()[0]),
                 "goal_projection_consistent": goal_consistent,
@@ -3049,6 +3341,12 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
             db.execute("DELETE FROM motivation_signal_versions")
             db.execute("DELETE FROM motivation_signals")
             db.execute("DELETE FROM motivation_proposals")
+            db.execute("DELETE FROM preference_versions")
+            db.execute("DELETE FROM preferences")
+            db.execute("DELETE FROM preference_proposals")
+            db.execute("DELETE FROM goal_terminal_outcomes")
+            db.execute("DELETE FROM goal_terminal_current")
+            db.execute("DELETE FROM goal_terminal_proposals")
             db.execute("DELETE FROM goal_versions")
             db.execute("DELETE FROM goals")
             db.execute("DELETE FROM goal_proposals")
@@ -3058,6 +3356,7 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                 decision_types = {
                     DECISION_EVENT, MOTIVATION_DECISION_EVENT, GOAL_BATCH_DECISION_EVENT,
                     GOAL_ACTIVATION_DECISION_EVENT, GOAL_PAUSE_RESUME_DECISION_EVENT,
+                    PREFERENCE_DECISION_EVENT, GOAL_TERMINAL_DECISION_EVENT,
                 }
                 internal = (
                     (event.event_type in decision_types and event.source == DECISION_SOURCE)
@@ -3093,6 +3392,8 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                     GOAL_BATCH_PROPOSAL_EVENT, GOAL_BATCH_DECISION_EVENT,
                     GOAL_ACTIVATION_PROPOSAL_EVENT, GOAL_ACTIVATION_DECISION_EVENT,
                     GOAL_PAUSE_RESUME_PROPOSAL_EVENT, GOAL_PAUSE_RESUME_DECISION_EVENT,
+                    PREFERENCE_PROPOSAL_EVENT, PREFERENCE_DECISION_EVENT,
+                    GOAL_TERMINAL_PROPOSAL_EVENT, GOAL_TERMINAL_DECISION_EVENT,
                 }:
                     raise CognitiveIntegrityError(f"unknown event type: {event.event_type}")
                 self._validate_proposal_snapshot_chronology(
@@ -3128,6 +3429,19 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitiveGoalLifecycleMixin
                 ).fetchone()[0]),
                 "motivation_signal_versions": int(db.execute(
                     "SELECT COUNT(*) FROM motivation_signal_versions"
+                ).fetchone()[0]),
+                "preference_proposals": int(db.execute(
+                    "SELECT COUNT(*) FROM preference_proposals"
+                ).fetchone()[0]),
+                "preferences": int(db.execute("SELECT COUNT(*) FROM preferences").fetchone()[0]),
+                "preference_versions": int(db.execute(
+                    "SELECT COUNT(*) FROM preference_versions"
+                ).fetchone()[0]),
+                "goal_terminal_proposals": int(db.execute(
+                    "SELECT COUNT(*) FROM goal_terminal_proposals"
+                ).fetchone()[0]),
+                "goal_terminal_outcomes": int(db.execute(
+                    "SELECT COUNT(*) FROM goal_terminal_outcomes"
                 ).fetchone()[0]),
                 "goal_proposals": int(db.execute("SELECT COUNT(*) FROM goal_proposals").fetchone()[0]),
                 "goals": int(db.execute("SELECT COUNT(*) FROM goals").fetchone()[0]),

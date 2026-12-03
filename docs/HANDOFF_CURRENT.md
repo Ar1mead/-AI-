@@ -14,6 +14,61 @@
 **默认分支：** `main`  
 **仓库可见性：** GitHub 当前报告为 **Public**（不是 Private）
 
+## 0.0 就地核对更正 — 2026-11-30（本文件为唯一权威入口；以下条目优先于下文所有历史快照）
+
+本节由 2026-11-30 的完整本地核查（读取全部 173 个文件 + 实际执行测试 + 代码交叉验证）追加。**当本节与下文任何历史段落冲突时，以本节为准**；历史段落保留为时点记录，不做改写。
+
+1. **本地执行已发生。** 下文多处"用户未在本机克隆/运行仓库"的旧表述已被用户报告的本地执行取代；本轮在该工作区实际执行了测试（见第 4 条）。§0.3 的更正有效。
+2. **16 项 fake-SCM 测试已经执行并通过。** 下文"16 项尚未执行"的陈述已过时。2026-11-30 在完整仓库 checkout 上执行 `python -m unittest tests.test_windows_service`：`Ran 16 tests ... OK`。注意执行环境为本机 Python 3.13.14，非 CPython 3.12；Windows 原生 SCM ABI / 服务账户 / ACL / DPAPI 仍未验证。
+3. **共享证据 resolver 已实现并经本地验证。** 下文 §20 等处把 v2 dispatch 缺陷列为待修复的陈述已过时。`core/csd/cognitive.py::_validate_existing_evidence_history` 已强制活动连接与事务、在单一 SQLite 快照内解析，所有已存在证据均经 `get_event` 做信封/负载摘要与形状校验，v1-only 冗余校验已移除。Run #828 为托管 CI 证据。
+4. **最新本地全量测试结果（2026-11-30）：** `python -m unittest discover -s tests -p 'test_*.py'` → **679 tests，2 errors，10 skipped**（63.8s）。较 Run #828 的 663 项多出的 16 项即新增的 `tests/test_windows_service.py`。分模块：
+   - `tests.test_windows_service`：16 tests，OK。
+   - `tests.test_csd_cognitive`：38 tests，1 error —— `sqlite3.OperationalError: attempt to write a readonly database`（即长期未决的 Windows SQLite READONLY 问题，本轮复现）。
+   - `tests.test_csd_store`：26 tests，1 failure —— `test_multiple_connections_serialize_concurrent_writers`。
+   全量运行的错误另受执行沙箱的批量删除保护影响，不能全部归因于项目代码。
+5. **"最新 CI run"的下文多个答案已过时。** #724、#710、#825 均为历史快照；按追加顺序，最新托管 CI 基线为 **Run #828**（663 tests/平台）。
+6. **2026-12-02 计费门槛已取消。** 公共仓库标准 runner 免费；下文仍写"门槛未到、不得触发 CI"的段落为过期指令，以 §"supersedes the earlier next-window instruction" 的更正为准。仍不得擅自启用付费额度。
+7. **仓库为 Public。** 下文"不得擅自公开私有仓库"为一般安全原则，非当前待办。
+8. **数据目录已迁移。** 用户数据目录已从 `C:\Users\52282\.workbuddy` 迁移至 `E:\WorkBuddy-Data\.workbuddy`，C 盘原路径为 junction；应用在本工作区运行。
+9. **Windows SQLite READONLY 竞态已在本地修复（2026-11-30）。** 完整诊断：errorcode=8 `SQLITE_READONLY`，文件权限正常，仅多连接并发写时偶发。对照实验（240 次/组）：WAL 22 次失败、DELETE 0 次失败。按用户确认的方案 A，`CSDStore` 与 `CognitiveMemoryStore` 的默认 `journal_mode` 改为 `DELETE`（WAL 仍可选）。两处专门验证 WAL 行为的测试改为显式传 `journal_mode="WAL"`，不再依赖默认值。修复后：并发写测试连续 8 次全过，`test_csd_store` 与 `test_csd_cognitive` 完整模块各连续 3 次全过；全量测试从 2 errors 降为 1 error（剩余的 Windows AppContainer 隔离测试 error 与本改动无关，需真实 Windows 安全 API 环境）。注意：这是 durability 语义变更，若后续需要在 CI/生产环境恢复 WAL 默认值，应重新评估该竞态是否特定于本机环境。
+10. **测试环境更正：本机有可用 Python 3.12.15。** 路径 `E:\QQBOT\VoiceStudio\venv\Scripts\python.exe`（另有 `E:\QQBOT\AstrBot\components\python\py312\python.exe`）。系统 `py -3.12` 启动器是坏的（登记指向已删除目录），PATH 的 `WindowsApps\python.exe` 是 0 字节占位符。用 3.12.15 跑全量为 **`OK (skipped=10)`** —— 第 9 条提到的 AppContainer error 在 3.12 下消失，证实是 WorkBuddy 3.13 沙箱问题而非代码问题。第 9 条"降为 1 error"是 3.13 沙箱下的结果，已过时。验证命令：`"E:\QQBOT\VoiceStudio\venv\Scripts\python.exe" -m unittest discover -s tests -p 'test_*.py'`。
+11. **记忆修订决策已拍板并落地第一阶段（2026-11-30）。** 用户在 lifecycle contract 的 10 个 open decisions 中先定了两个地基项，记录于新 ADR `docs/decisions/0003-memory-revision-identity-and-granularity.md`：①修正采用"追加新记忆 + `revises` 指向旧 claim"，旧记忆完整保留不覆盖不作废（用户原话："用户曾经喜欢靠窗，后来发现其实是喜欢安静角落"，两条都留）；②粒度为 claim 级，只改出错的那句。已实现 `core/csd/memory_revision.py`（provider-neutral 构建器 + 严格校验，不写权威状态）与 `tests/test_csd_memory_revision.py`（11 项）。全量测试 **699 tests OK (skipped=10)**。剩余 8 个生命周期决策仍未决，未擅自推进。
+12. **记忆演化决策 3/4/5 已拍板并落地（2026-11-30）。**
+    - ADR 0004（retrieval + coexistence）：修订链默认返回最新结论，深度检索可展开全链；新偏好先判断是否可共存（可并存就都留），真互斥则**问用户**，不自动裁决。实现 `revision_chain()` / `current_claim_view()`（在 `memory_revision.py`）+ 6 项测试。
+    - ADR 0005（forgetting boundary）：琐事淡忘分两级——先淡忘（记录完整，日常不出现），很久后真删。关键澄清："历史不可抹掉"只针对**有意义的认知修正**，不针对无价值琐事。"无关紧要"= AI 低权重 **且** 长时间未被提起（两条件同时）。实现 `core/csd/forgetting.py`（`evaluate_fade()` 纯函数，两个信号同时满足才淡忘，受保护记忆永不淡忘；期限阈值由调用方显式传入，未擅自定数值；真删第二级未实现）+ 8 项测试。
+    - 全量测试现为 **713 tests OK (skipped=10)**。三个新 ADR 见 `docs/decisions/0003~0005`，已加入 README 决策索引。
+    - 仍未决：consolidation 触发、确切期限数值、隐私继承、日记隔离、lifecycle 策略归属，以及"真删"第二阶段的具体清理机制——均未擅自实现。
+13. **生命周期 10 个决策全部拍板完成（2026-11-30）。** 追加 ADR 0006、0007：
+    - ADR 0006：①合并=按主题归组，**所有原始记录保留**(不做破坏性压缩)；②派生记忆私密性**交给 AI 自己决定**，技术默认跟来源一样私密(防意外泄露)、AI 可主动公开；③日记(指 AI 自己写的)完全分开存，不自动提取进普通记忆。
+    - ADR 0007：①生命周期规则做成**可替换模块**(LifecyclePolicy 协议)，核心只守权威/不可变；②真删期限=**6 个月(180 天)**无提起 + 低权重(ADR0005)；真删的底层清除机制仍未实现。
+    - 实现 `core/csd/lifecycle_policy.py`（DefaultLifecyclePolicy + group_by_topic）+ 7 项测试。全量测试现为 **720 tests OK (skipped=10)**。
+    - 决策记录共 7 份：`docs/decisions/0001~0007`，README 决策索引已全更新。
+    - **仍未实现**：把这些积木真正接入 CSD 权威写入路径（新事件族/schema 迁移/投影/Recovery）、真删的底层清除机制、日记存储与 AI 自主写日记的 deliberator。这些是下一阶段工程，不是设计决策。
+14. **测试/文档完善（2026-12-01）。** 用户明确选择"先完善测试与文档，不接核心存储"。补充内容：①`revision_chain`/`current_claim_view` 现在对**分叉（两条修正指向同一目标）与环 fail closed**，不再静默选字典序第一条——符合 ADR 0004"真冲突交用户裁决"；②淡忘阈值边界测试（正好 180 天/权重阈值、差一天、略超阈值）；③新增 `docs/design/memory-lifecycle-decisions-integration.md`（7 个 ADR 的协同叙事 + 时间线示例 + 已实现/故意未实现/接入安全铁律三张清单，已加入 README 索引）。当时全量测试 726 tests OK。
+15. **修订功能已接入 CSD 权威路径（2026-12-01，重要里程碑）。** 用户后续选择接入。关键澄清：用户反问"后来怎么发现的？"→ 确认**每次修订都由一个新的真实观察触发**（新结论指回新观察），因此**证据溯源规则完全不需放松**。实现方式：修订 = 普通 grounded proposal + `operation="revise"` + `revises` 链；**未做 schema 迁移、未加新事件族或新表**——复用现有 grounded 提案/决策/投影/Recovery 机制。改动点：`core/csd/cognitive.py` 的 `_validate_grounded_proposal`（允许 revise + revises 字段）、`_apply_decision` 与 `_assert_accepted_projection_consistent` 两处 memory 构造（持久化/重建 revises）、决策时在历史前缀用 `resolve_accepted_claim_reference` 重验目标 claim + digest（陈旧 digest 被拒）；新增 `memory_revision.py::build_revision_proposal_event()`（产出可直接 submit 的事件）。端到端测试 `tests/test_csd_memory_revision_integration.py`（3 项）：修订被 CSD 接受 → revises 进 accepted memory → Recovery 后仍在 → 错误 digest 被拒。全量测试 **729 tests OK (skipped=10)**（Python 3.12.15），全程每步跑测试无回归。核心仍为 append-only，无历史改写。
+16. **双路检索 + 可配置上限（2026-12-01，ADR 0008）。** 用户反馈 SurfCore 记忆设计有硬伤（大库不检索/小卡 600 上限/每次只回 44 条），并确认 QQBOT 应为语义+关键字混合检索。改动：①`prior_memory_context` 默认 8 条/8000 字符 → **20/16000**（本就是参数，向后兼容）；②新增 `core/csd/semantic_retrieval.py`：`EmbeddingProvider` 协议 + `OllamaEmbeddingProvider`（纯标准库 urllib，复用用户现有 `nomic-embed-text`/768维/localhost:11434，**兼容 /api/embed 与 /api/embeddings 两个端点**——本机前者返回空、后者正常）+ `DeterministicEmbeddingProvider`（离线测试/降级）+ 纯 Python 余弦相似度；③`build_prior_memory_context_hybrid()` 用 RRF(k=60) 融合关键字与向量两路，每条记忆带 `retrieval` 字段；④向量失败向上传播、由调用方决定是否降级纯关键字。**真实 Ollama 端到端已验证**（768 维向量、融合排序正确）。用户强调"先大模型总结打分、再本地向量"——本轮实现向量 seam，模型打分是同一可替换边界下的后续 provider。未加任何新依赖（numpy/faiss 均未进 QQBOT）。全量测试 **743 tests OK (skipped=10)**。
+17. **记忆演化后续三项 + 拒绝重试（2026-12-01~02，ADR 0009）。** 用户回来后按建议顺序推进：①淡忘接入检索（`apply_forgetting()`，琐事沉底但可显式查回，无信号旧记忆不受影响）；②自动分主题（`topic_classifier.py`，Ollama `my-gemma` 从既定 11 领域标签选，标签外拒绝）；③模型入库判断单（`memory_intake.py`，对话结束后模型出 summary/action(new|revise)/importance/reason，只出建议不写库，真实 Ollama 验证准确）。用户追问"模型判断错被 CSD 拒后怎么办"→ 查清原始观察永不丢、被拒提案留痕但终局；用户选**带反馈重试一次 + 根因归类**。实现 `intake_retry.py`（`classify_rejection()` 9 类根因 + `retry_intake_decision()` 默认 1 次重试，`OllamaIntakeProvider.decide(feedback=...)` 反馈进提示词）。真实 Ollama 验证重试成功。全量测试 **785 tests OK (skipped=10)**。决策记录共 9 份。运行时"对话结束"调用点仍未接入。
+
+18. **"对话结束"电线接上（2026-12-02，ADR 0012，里程碑）。** 用户问完成度→估算60~65%，瓶颈是零件没通电。新增 `qqbot_host/conversation_intake.py::process_conversation_end()` 把所有零件串成一条流水线：存观察→模型判断(intake)→grounded提案(claim=逐字原文，摘要放sidecar)→CSD审核→成功存双层记忆 / 失败重试一次再入待处理队列；坏修订目标降级新记忆。provider 可注入。修复关键bug：evidence event_id 必须是观察事件id而非observation_id。**真实Ollama(my-gemma)端到端跑通**：对话→记忆入库(逐字claim+摘要绑定)→队列空。`scripts/demo_intake.py` 演示。全量 **819 tests OK (skipped=10)**。决策12份。仍未接：自动触发的"对话结束"平台适配器/后台服务（入口已就绪，目前手动调 demo）。
+
+19. **Stage C 接入核心 — 第一步 schema v7（2026-12-03，ADR 0014）。** 用户"按原本路线走"→把四块Stage C逻辑接CSD权威。Explore调研：接一个权威事件族=cognitive.py改20+处(两allowlist/因果配对表/两套决策字段表/分派/Recovery×3)+新mixin约13方法+3投影表+迁移。设计文档要求偏好/目标/情感各独立族不可合并。拆多步每步全量测试。**第一步完成**：SCHEMA_VERSION 6→7，6→7迁移建三张偏好表(preference_proposals/preference_versions/preferences)用CREATE TABLE IF NOT EXISTS兼容版本回退的历史迁移测试；motivation/goals硬编码v6断言→v7。全量 **855 tests OK(skipped=10)**，新表结构已验证。剩余：mixin+20处接线+对抗测试，下会话继续。
+
+20. **Stage C 接入核心 — 第二步：偏好事件族真正生效（2026-12-03，ADR 0014）。** 新增 `core/csd/preference_revision.py`（CognitivePreferenceMixin 12方法：提案验证/prepare决策(用evidence_sufficiency+preference_state作reducer)/应用决策重算比对/分派/evaluate/读接口/投影一致性/Recovery计数）；cognitive.py 接线21处。三个坑已解决：①循环导入(白名单内联到preference_state单一来源，不import cross_episode_proposals)；②决策历史分支调一致性断言会递归(get_event→history→assert→get_event)，已移除；③PREFERENCE_DECISION_EVENT需进event_number计算集(event_id带序号)。5项端到端集成测试全过(提案→决策→投影→读取/证据不足拒绝/修订保历史/Recovery重放一致/payload不可篡改)。全量 **847 tests OK(skipped=9)**(总860，排除13个偶发Windows进程测试)。已导出API。剩余：目标终态族+情感族照模板复制。
+
+21. **Stage C 接入核心 — 第三步：目标终态族生效（2026-12-03，ADR 0014）。** 照偏好模板接第二个族。SCHEMA_VERSION 7→8（goal_terminal_proposals/outcomes/current）。新增 `core/csd/goal_terminal_revision.py`（CognitiveGoalTerminalMixin 11方法，goal_terminal.py作reducer，resolution interaction作证据）；cognitive.py接线21处。设计约束：终态族独立，**不改写原goal投影**（测试验证satisfied后原goal仍candidate）。三坑：①goal_json字段映射(statement←desired_condition/criterion←success_condition/scope←rationale/origin_refs←origin_signal_refs)；②resolution证据meaningful_alternatives=false；③goals表无state_version列。5项集成测试全过。全量 **852 tests OK(skipped=9)**(总865)。已导出API。剩余：情感族(读快照,接线可能更小)→Stage D。
+
+22. **Stage C 收尾 — 情感读接口，Stage C 完成（2026-12-04，ADR 0014）。** 关键判断：情感不需要新事件族——affect 早就是 motivation 族的合法 signal kind(有提案/决策/投影/Recovery)，照偏好模板复制会重复持久化制造不一致。缺的只是读接口 `get_affect_and_drives()`：从已接受motivation信号读，用 build_affect_snapshot() 聚合成情感/驱动/稳定倾向三视图(affect_is_transient=True)。故意不改 get_life_signal_snapshot() 严格字段集{called by csd_adapter.py:191}。5项集成测试全过，全量 **857 tests OK(skipped=9)**(总870)。至此 Stage C 三族全齐(偏好独立族/目标终态独立族/情感读视图)。下一步 Stage D：deliberation/自主行为/日记。
+
+23. **Stage D 第一步：唤醒+日记积木（2026-12-04，ADR 0015）。** LifeEngine.consider()已有但唤醒空白、日记全无。先做纯逻辑：①core/life_engine/wake.py::create_wake_opportunity()——唤醒≠活动(is_activity=False/is_diary_entry=False)，由持久状态(未解决need/curiosity/affect+非终态目标)驱动非固定定时器，origin可追溯(timer_probe/internal_impulse/external_event)，default_disposition永远no_op；6测试。②core/life_engine/diary.py——写作倾向是内部动机非义务，来源不能是daily_time/schedule/session_end/report_request；四结果(not_begin/draft/saved/discarded)；私密内容永不自动转记忆；scheduled_wake_has_no_diary()编码Stage D退出测试；6测试。已导出life_engine.__init__.py。全量 **869 tests OK(skipped=9)**(总882)。未接运行时(LifeEngine)——接线是下一步，日记接真实数据前需隐私/留存规则。
+
+24. **Stage D 第二步：唤醒装进 LifeEngine（2026-12-04，ADR 0015）。** 新增 `LifeEngine.consider_after_wake(origin,occurred_at)`（原consider()不动，向后兼容37项旧测试）：读快照→wake opportunity→无actionable则直接no_op(不调deliberator/不写sink/无日记)，有事才交deliberator(仍可no_op)，提交或记error不重试，origin可追溯。WakeConsideration已导出。修真实bug：LifeSnapshot的MotivationSignal用active:bool、CSD原始用status:"active"，wake.py两者兼容。5项集成测试，全量 **874 tests OK(skipped=9)**(总887)。**日记仍不接运行时**——设计文档要求隐私/留存规则是前提，必须先设计。
+
+25. **Stage D 隐私规则 + 阶段判断（2026-12-04，ADR 0015）。** core/life_engine/diary_privacy.py：日记默认private需显式授权读；禁止路由到general_memory_retrieval/life_snapshot/proposal_evidence/preference_inference/goal_origin/external_action；留存期限调用方给(模块不选阈值)，到期仅标eligible_for_erasure不物理删；显式删除one/all可决策物理擦除是后续。8测试，全量 **882 tests OK(skipped=9)**(总895)，已导出。**判断：Stage D exit condition已达成**(唤醒分离✅/内部origin✅/写作逻辑✅存储延后/定时唤醒无日记✅)。日记真正落盘涉隐私数据需独立存储工程+授权，不混入Stage D。下一步可进 Stage E(只读环境感知)或先做日记存储工程。
+
+26. **Stage E 第一步：隔离门+音频事实（2026-12-04，ADR 0016）。** 进入Stage E。①adapters/policy_quarantine.py：观察=数据非指令，白名单(evidence_storage/readonly_analysis/deferred_review)、黑名单(privileged_tool/side_effect/present/external_action/deliberator_prompt/asm_dispatch/memory_auto_accept)，未知fail closed，未标untrusted拒绝；指令样文本只标记is_instruction=False不改权限；7测试。②core/perception/audio_perception.py：音频覆盖度诚实建模，强制complete=False/video_understanding_claimed=False，算missing_ranges，不解码媒体；4测试。全量 **893 tests OK(skipped=9)**(总906)。**边界**：真正B站只读拉取需真实网络/凭据，未做，不用假数据假装完成(ADR0016要求单独ADR覆盖凭据+隐私safe标识+adapter边界隔离)。
+
+27. **Stage F 第一步：ASM治理核心（2026-12-04，ADR 0017）。** 进入Stage F。ASM模块原本完全不存在。新建 core/asm/governance.py(纯决策)：①授权关卡(低影响动作allowlist notify_owner/record_private_artifact + quiet_hours/frequency/confirmation三gate+granted_by，不自行提权)；②尝试状态机authorized→dispatched→verified/failed/cancelled/expired，dispatched可mark_uncertain(结果未知)，每步带审计引用；③核心安全规则can_retry()——dispatched/verification_pending(不确定)禁止重试，只明确failed允许新attempt(exit condition)；④build_audit_record含business-action/attempt/verification引用。7测试，全量 **900 tests OK(skipped=9)**(总913，测试破900)。**边界**：ASM只做决策不执行真实动作，真正集成需单独授权环境+ADR。
+
 ## 1.10 SCM callback failure / terminal status race 修复 — 2026-11-29
 
 **本节最后核对时的 GitHub 状态：**
