@@ -251,6 +251,98 @@ class PreferenceCurrentProjectionConsistencyTests(unittest.TestCase):
         self.assertFalse(snap["preference_projection_consistent"], snap)
         self.assertFalse(snap["projection_consistent"])
 
+    def test_preference_version_decision_event_id_tamper_is_detected(self):
+        """Only preference_versions.decision_event_id is changed; every other
+        field stays untouched. The projection check must still fail."""
+        self._accept_one()
+        self.assertTrue(self.store.get_state_snapshot()["preference_projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT state_id, state_version FROM preference_versions LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE preference_versions SET decision_event_id=? WHERE state_id=? AND state_version=?",
+            ("csd-preference-decision:tampered", row["state_id"], row["state_version"]),
+        )
+        # Confirm the tamper changed ONLY the target column.
+        changed = self.store._db.execute(
+            "SELECT state_id,state_version,decision_event_id,transition_id,state_json "
+            "FROM preference_versions WHERE state_id=? AND state_version=?",
+            (row["state_id"], row["state_version"]),
+        ).fetchone()
+        self.assertEqual(changed["decision_event_id"], "csd-preference-decision:tampered")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["preference_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_preferences()
+
+    def test_preference_version_transition_id_tamper_is_detected(self):
+        """Only preference_versions.transition_id is changed."""
+        self._accept_one()
+        self.assertTrue(self.store.get_state_snapshot()["preference_projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT state_id, state_version FROM preference_versions LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE preference_versions SET transition_id=? WHERE state_id=? AND state_version=?",
+            ("csd-preference-transition:tampered", row["state_id"], row["state_version"]),
+        )
+        changed = self.store._db.execute(
+            "SELECT decision_event_id,transition_id FROM preference_versions "
+            "WHERE state_id=? AND state_version=?",
+            (row["state_id"], row["state_version"]),
+        ).fetchone()
+        self.assertEqual(changed["transition_id"], "csd-preference-transition:tampered")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["preference_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_preferences()
+
+    def test_preferences_current_decision_event_id_tamper_is_detected(self):
+        """Only preferences.decision_event_id is changed (current table)."""
+        self._accept_one()
+        self.assertTrue(self.store.get_state_snapshot()["preference_projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT state_id FROM preferences LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE preferences SET decision_event_id=? WHERE state_id=?",
+            ("csd-preference-decision:tampered", row["state_id"]),
+        )
+        changed = self.store._db.execute(
+            "SELECT decision_event_id FROM preferences WHERE state_id=?",
+            (row["state_id"],),
+        ).fetchone()
+        self.assertEqual(changed["decision_event_id"], "csd-preference-decision:tampered")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["preference_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_preferences()
+
+    def test_preferences_current_transition_id_tamper_is_detected(self):
+        """Only preferences.transition_id is changed (current table)."""
+        self._accept_one()
+        self.assertTrue(self.store.get_state_snapshot()["preference_projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT state_id FROM preferences LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE preferences SET transition_id=? WHERE state_id=?",
+            ("csd-preference-transition:tampered", row["state_id"]),
+        )
+        changed = self.store._db.execute(
+            "SELECT transition_id FROM preferences WHERE state_id=?",
+            (row["state_id"],),
+        ).fetchone()
+        self.assertEqual(changed["transition_id"], "csd-preference-transition:tampered")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["preference_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_preferences()
+
     def test_recovery_repairs_current_table_tamper(self):
         self._accept_one()
         expected = self.store.get_preferences()

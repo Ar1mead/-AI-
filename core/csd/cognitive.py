@@ -3459,6 +3459,17 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitivePreferenceMixin, C
                         f"{event.event_id}"
                     ) from exc
 
+            # Acceptance gate before the rebuilt state becomes visible. These
+            # checks run inside the same replay transaction; any inconsistency
+            # raises and _Tx.__exit__ rolls the whole rebuild back.
+            self._assert_accepted_projection_consistent()
+            self._assert_motivation_projection_consistent()
+            self._assert_goal_projection_consistent(
+                _motivation_already_validated=True
+            )
+            self._assert_preference_projection_consistent()
+            self._assert_goal_terminal_projection_consistent()
+
             # Report counts from the same locked snapshot used for replay.
             return {
                 "events": len(parsed),
@@ -3488,8 +3499,14 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitivePreferenceMixin, C
                 "goal_terminal_outcomes": int(db.execute(
                     "SELECT COUNT(*) FROM goal_terminal_outcomes"
                 ).fetchone()[0]),
+                "goal_terminal_current": int(db.execute(
+                    "SELECT COUNT(*) FROM goal_terminal_current"
+                ).fetchone()[0]),
                 "goal_proposals": int(db.execute("SELECT COUNT(*) FROM goal_proposals").fetchone()[0]),
                 "goals": int(db.execute("SELECT COUNT(*) FROM goals").fetchone()[0]),
                 "goal_versions": int(db.execute("SELECT COUNT(*) FROM goal_versions").fetchone()[0]),
                 "goal_activation_proposals": int(db.execute("SELECT COUNT(*) FROM goal_activation_proposals").fetchone()[0]),
+                "goal_pause_resume_proposals": int(db.execute(
+                    "SELECT COUNT(*) FROM goal_pause_resume_proposals"
+                ).fetchone()[0]),
             }

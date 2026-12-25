@@ -433,6 +433,246 @@ class CognitiveMemoryStoreTests(unittest.TestCase):
         self.assertTrue(self.store.get_state_snapshot()["projection_consistent"])
 
 
+    def test_recovery_runs_all_five_projection_acceptance_checks_in_transaction(self):
+        """recover() must run all five projection consistency checks after replay,
+        inside the same active transaction, and pass _motivation_already_validated
+        to the goal check so motivation is not scanned twice."""
+        self.seed_pending()
+        self.assertEqual(
+            self.store.evaluate_proposal("proposal-synthetic-1")["status"],
+            "accepted",
+        )
+        names = [
+            "_assert_accepted_projection_consistent",
+            "_assert_motivation_projection_consistent",
+            "_assert_goal_projection_consistent",
+            "_assert_preference_projection_consistent",
+            "_assert_goal_terminal_projection_consistent",
+        ]
+        calls = []
+        originals = {name: getattr(self.store, name) for name in names}
+
+        def make_wrapper(name):
+            def wrapper(*args, **kwargs):
+                calls.append({
+                    "name": name,
+                    "in_transaction": self.store._db.in_transaction,
+                    "kwargs": dict(kwargs),
+                })
+                return originals[name](*args, **kwargs)
+            return wrapper
+
+        for name in names:
+            setattr(self.store, name, make_wrapper(name))
+        try:
+            self.store.recover()
+        finally:
+            for name in names:
+                setattr(self.store, name, originals[name])
+
+        called_names = [c["name"] for c in calls]
+        for name in names:
+            self.assertIn(name, called_names, f"{name} was not called during recover()")
+            self.assertEqual(
+                called_names.count(name), 1,
+                f"{name} must be called exactly once during recover()",
+            )
+        # Each check must observe the replay transaction still open.
+        for c in calls:
+            self.assertTrue(
+                c["in_transaction"],
+                f"{c['name']} ran outside the recover transaction",
+            )
+        goal_calls = [c for c in calls if c["name"] == "_assert_goal_projection_consistent"]
+        self.assertEqual(len(goal_calls), 1)
+        self.assertEqual(
+            goal_calls[0]["kwargs"].get("_motivation_already_validated"), True,
+        )
+
+    def test_recovery_rolls_back_when_projection_acceptance_fails(self):
+        """Deleting a real projection row forces recover() to rebuild; the
+        replacement acceptance check proves the rebuild happened inside the
+        transaction, then fails. The failure must roll the rebuild back, so the
+        deliberately damaged state remains missing afterwards."""
+        self.seed_pending()
+        self.assertEqual(
+            self.store.evaluate_proposal("proposal-synthetic-1")["status"],
+            "accepted",
+        )
+        projection_tables = [
+            "accepted_memories", "proposals",
+            "motivation_signal_versions", "motivation_signals", "motivation_proposals",
+            "preference_versions", "preferences", "preference_proposals",
+            "goal_terminal_outcomes", "goal_terminal_current", "goal_terminal_proposals",
+            "goal_versions", "goals", "goal_proposals",
+            "goal_activation_proposals", "goal_pause_resume_proposals",
+        ]
+
+        def snapshot():
+            return {
+                table: [
+                    tuple(row)
+                    for row in self.store._db.execute(
+                        f"SELECT * FROM {table} ORDER BY rowid"
+                    ).fetchall()
+                ]
+                for table in projection_tables
+            }
+
+        original = snapshot()
+        memory_id = self.store.get_memories()[0]["memory_id"]
+        self.store._db.execute(
+            "DELETE FROM accepted_memories WHERE memory_id=?", (memory_id,)
+        )
+        damaged = snapshot()
+        self.assertEqual(len(damaged["accepted_memories"]), 0)
+        self.assertFalse(self.store.get_state_snapshot()["projection_consistent"])
+
+        observed = {}
+
+        def observe_rebuild_then_fail():
+            # Runs inside recover()'s active transaction, on the same
+            # connection. The deleted accepted memory must already be rebuilt.
+            observed["in_transaction"] = self.store._db.in_transaction
+            observed["rebuilt_ids"] = [
+                row["memory_id"]
+                for row in self.store._db.execute(
+                    "SELECT memory_id FROM accepted_memories"
+                ).fetchall()
+            ]
+            observed["snapshot"] = snapshot()
+            raise CognitiveIntegrityError("synthetic acceptance failure")
+
+        original_check = self.store._assert_goal_terminal_projection_consistent
+        self.store._assert_goal_terminal_projection_consistent = observe_rebuild_then_fail
+        try:
+            with self.assertRaisesRegex(
+                CognitiveIntegrityError, "synthetic acceptance failure"
+            ):
+                self.store.recover()
+        finally:
+            self.store._assert_goal_terminal_projection_consistent = original_check
+
+        # The check observed the active transaction and the rebuilt projection.
+        self.assertTrue(observed["in_transaction"])
+        self.assertEqual(observed["rebuilt_ids"], [memory_id])
+        self.assertEqual(observed["snapshot"], original)
+
+        # The failure propagated and the transaction ended. The deletion made
+        # before recover() is still present, and no projection table shows a
+        # partial rebuild left behind.
+        self.assertFalse(self.store._db.in_transaction)
+        self.assertEqual(snapshot(), damaged)
+        self.assertFalse(self.store.get_state_snapshot()["projection_consistent"])
+
+    def test_recovery_is_idempotent(self):
+        """Running recover() twice must reproduce all five non-empty projection
+        families identically, and must not add or reorder events."""
+        # Build real, accepted history for every cognitive projection family so
+        # the idempotency comparison is not vacuous (empty == empty).
+        from tests.test_csd_goals import add_internal_signal, goal_event
+        from tests.test_csd_preference_revision import interaction, proposal
+        from tests.test_csd_goal_terminal_revision import (
+            resolution_evidence,
+            terminal_proposal,
+        )
+
+        # 1. Motivation: an accepted internal interest signal.
+        add_internal_signal(self.store, suffix="idem")
+        # 2. Goal: a candidate goal derived from that accepted signal.
+        goal_proposal_version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(goal_event(
+            "idem-goal-batch", ["signal-idem"], state_version=goal_proposal_version,
+        ))
+        self.assertEqual(
+            self.store.evaluate_goal_batch_proposal("idem-goal-batch")["status"],
+            "accepted",
+        )
+        goal = self.store.get_goals()[0]
+        # 3. Preference: accepted from two independent interaction events.
+        self.store.submit_event(interaction("idem-enc-0", at="2026-12-03T10:00:00+00:00"))
+        self.store.submit_event(interaction("idem-enc-1", at="2026-12-03T11:00:00+00:00"))
+        self.store.submit_event(proposal(
+            "idem-p1", "idem-state-1", ["evt-idem-enc-0", "evt-idem-enc-1"],
+            based_on=self.store.get_state_snapshot()["state_version"],
+        ))
+        self.assertEqual(
+            self.store.evaluate_preference_proposal("idem-p1")["status"], "accepted",
+        )
+        # 4. Goal-terminal: valid terminal outcome for the real goal above,
+        #    backed by a genuine resolution interaction event.
+        self.store.submit_event(resolution_evidence("idem-res-1"))
+        self.store.submit_event(terminal_proposal(
+            "idem-gt-p1", goal["goal_id"], goal["goal_version"],
+            ["idem-res-1"], "satisfied",
+            self.store.get_state_snapshot()["state_version"],
+        ))
+        self.assertEqual(
+            self.store.evaluate_goal_terminal_proposal("idem-gt-p1")["status"],
+            "accepted",
+        )
+        # 5. Memory: accepted from an observation and a snapshot-current proposal.
+        self.store.submit_event(self.observation())
+        self.store.submit_event(self.proposal(
+            state_version=self.store.get_state_snapshot()["state_version"],
+        ))
+        self.assertEqual(
+            self.store.evaluate_proposal("proposal-synthetic-1")["status"],
+            "accepted",
+        )
+
+        # Every family has real content before recovery.
+        self.assertTrue(self.store.get_motivation_signals())
+        self.assertTrue(self.store.get_goals())
+        self.assertTrue(self.store.get_preferences())
+        self.assertTrue(self.store.get_goal_outcomes())
+        self.assertTrue(self.store.get_memories())
+
+        events_before = self.store.get_state_snapshot()["event_count"]
+        event_ids_before = self.store._db.execute(
+            "SELECT event_id FROM events ORDER BY sequence"
+        ).fetchall()
+        first = self.store.recover()
+        first_snapshot = self.store.get_state_snapshot()
+        first_memories = self.store.get_memories()
+        first_motivation = self.store.get_motivation_signals()
+        first_goals = self.store.get_goals()
+        first_preferences = self.store.get_preferences()
+        first_goal_outcomes = self.store.get_goal_outcomes()
+        first_event_ids = self.store._db.execute(
+            "SELECT event_id FROM events ORDER BY sequence"
+        ).fetchall()
+        # The first recovery must not add or reorder events either.
+        self.assertEqual(first_event_ids, event_ids_before)
+
+        # All five projection families are non-empty AFTER the first recovery.
+        self.assertTrue(first_memories)
+        self.assertTrue(first_motivation)
+        self.assertTrue(first_goals)
+        self.assertTrue(first_preferences)
+        self.assertTrue(first_goal_outcomes)
+
+        second = self.store.recover()
+        second_snapshot = self.store.get_state_snapshot()
+
+        self.assertEqual(first, second)
+        self.assertEqual(first_snapshot["event_count"], events_before)
+        self.assertEqual(second_snapshot["event_count"], events_before)
+        self.assertEqual(first_snapshot, second_snapshot)
+        # All five projection families are unchanged across the second recover.
+        self.assertEqual(self.store.get_memories(), first_memories)
+        self.assertEqual(self.store.get_motivation_signals(), first_motivation)
+        self.assertEqual(self.store.get_goals(), first_goals)
+        self.assertEqual(self.store.get_preferences(), first_preferences)
+        self.assertEqual(self.store.get_goal_outcomes(), first_goal_outcomes)
+        # Event history is untouched by recovery.
+        self.assertEqual(
+            self.store._db.execute(
+                "SELECT event_id FROM events ORDER BY sequence"
+            ).fetchall(),
+            first_event_ids,
+        )
+
     def test_recovery_detects_accepted_memory_content_tampering(self):
         self.seed_pending()
         self.assertEqual(
@@ -484,6 +724,59 @@ class CognitiveMemoryStoreTests(unittest.TestCase):
         result = self.store.recover()
         self.assertEqual(result["accepted_memories"], 1)
         self.assertEqual(len(self.store.get_memories()), 1)
+
+    def test_recovery_reports_goal_pause_resume_proposal_count(self):
+        """recover() must report goal_pause_resume_proposals from the actual
+        projection table, not omit the field or count something else."""
+        from tests.test_csd_goals import (
+            add_internal_signal,
+            goal_activation_event,
+            goal_event,
+            goal_pause_resume_event,
+        )
+
+        add_internal_signal(self.store, suffix="pause-resume-count")
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(goal_event(
+            "pr-count-batch", ["signal-pause-resume-count"], state_version=version,
+        ))
+        self.assertEqual(
+            self.store.evaluate_goal_batch_proposal("pr-count-batch")["status"],
+            "accepted",
+        )
+        goal = self.store.get_goals()[0]
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(goal_activation_event(
+            "pr-count-activate", goal["goal_id"], state_version=version,
+        ))
+        self.assertEqual(
+            self.store.evaluate_goal_activation_proposal("pr-count-activate")["status"],
+            "accepted",
+        )
+        active = self.store.get_goal(goal["goal_id"])
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(goal_pause_resume_event(
+            "pr-count-pause", goal["goal_id"],
+            state_version=version, expected_goal_version=active["goal_version"],
+            operation="pause",
+        ))
+        result = self.store.evaluate_goal_pause_resume_proposal("pr-count-pause")
+        self.assertEqual(result["status"], "accepted", result)
+
+        actual = self.store._db.execute(
+            "SELECT COUNT(*) FROM goal_pause_resume_proposals"
+        ).fetchone()[0]
+        self.assertGreaterEqual(actual, 1)
+        recovered = self.store.recover()
+        self.assertIn("goal_pause_resume_proposals", recovered)
+        self.assertEqual(recovered["goal_pause_resume_proposals"], actual)
+        # The count still matches the live table after recovery.
+        self.assertEqual(
+            recovered["goal_pause_resume_proposals"],
+            self.store._db.execute(
+                "SELECT COUNT(*) FROM goal_pause_resume_proposals"
+            ).fetchone()[0],
+        )
 
     def test_evaluation_refuses_out_of_sync_memory_projection(self):
         self.seed_pending()

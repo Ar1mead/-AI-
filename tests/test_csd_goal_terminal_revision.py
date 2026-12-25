@@ -137,6 +137,13 @@ class GoalTerminalRevisionTests(unittest.TestCase):
         after = self.store.get_goal_outcomes()
         self.assertEqual(before, after)
         self.assertGreaterEqual(report["goal_terminal_outcomes"], 1)
+        # The test's real event history must populate goal_terminal_current, so
+        # the count assertion below is not vacuous on an empty table.
+        actual_current = self.store._db.execute(
+            "SELECT COUNT(*) FROM goal_terminal_current"
+        ).fetchone()[0]
+        self.assertGreaterEqual(actual_current, 1)
+        self.assertEqual(report["goal_terminal_current"], actual_current)
 
 
 class GoalTerminalCurrentProjectionConsistencyTests(unittest.TestCase):
@@ -240,6 +247,100 @@ class GoalTerminalCurrentProjectionConsistencyTests(unittest.TestCase):
         snap = self.store.get_state_snapshot()
         self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
         self.assertFalse(snap["projection_consistent"])
+
+    def test_goal_terminal_outcome_decision_event_id_tamper_is_detected(self):
+        """Only goal_terminal_outcomes.decision_event_id is changed."""
+        self._accept_one()
+        self.assertTrue(self.store.get_state_snapshot()["goal_terminal_projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT outcome_id, outcome_version FROM goal_terminal_outcomes LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE goal_terminal_outcomes SET decision_event_id=? "
+            "WHERE outcome_id=? AND outcome_version=?",
+            ("csd-goal-terminal-decision:tampered",
+             row["outcome_id"], row["outcome_version"]),
+        )
+        changed = self.store._db.execute(
+            "SELECT decision_event_id FROM goal_terminal_outcomes "
+            "WHERE outcome_id=? AND outcome_version=?",
+            (row["outcome_id"], row["outcome_version"]),
+        ).fetchone()
+        self.assertEqual(changed["decision_event_id"], "csd-goal-terminal-decision:tampered")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_goal_outcomes()
+
+    def test_goal_terminal_outcome_transition_id_tamper_is_detected(self):
+        """Only goal_terminal_outcomes.transition_id is changed."""
+        self._accept_one()
+        self.assertTrue(self.store.get_state_snapshot()["goal_terminal_projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT outcome_id, outcome_version FROM goal_terminal_outcomes LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE goal_terminal_outcomes SET transition_id=? "
+            "WHERE outcome_id=? AND outcome_version=?",
+            ("csd-goal-terminal-transition:tampered",
+             row["outcome_id"], row["outcome_version"]),
+        )
+        changed = self.store._db.execute(
+            "SELECT transition_id FROM goal_terminal_outcomes "
+            "WHERE outcome_id=? AND outcome_version=?",
+            (row["outcome_id"], row["outcome_version"]),
+        ).fetchone()
+        self.assertEqual(changed["transition_id"], "csd-goal-terminal-transition:tampered")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_goal_outcomes()
+
+    def test_goal_terminal_current_decision_event_id_tamper_is_detected(self):
+        """Only goal_terminal_current.decision_event_id is changed."""
+        self._accept_one()
+        self.assertTrue(self.store.get_state_snapshot()["goal_terminal_projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT outcome_id FROM goal_terminal_current LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE goal_terminal_current SET decision_event_id=? WHERE outcome_id=?",
+            ("csd-goal-terminal-decision:tampered", row["outcome_id"]),
+        )
+        changed = self.store._db.execute(
+            "SELECT decision_event_id FROM goal_terminal_current WHERE outcome_id=?",
+            (row["outcome_id"],),
+        ).fetchone()
+        self.assertEqual(changed["decision_event_id"], "csd-goal-terminal-decision:tampered")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_goal_outcomes()
+
+    def test_goal_terminal_current_transition_id_tamper_is_detected(self):
+        """Only goal_terminal_current.transition_id is changed."""
+        self._accept_one()
+        self.assertTrue(self.store.get_state_snapshot()["goal_terminal_projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT outcome_id FROM goal_terminal_current LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE goal_terminal_current SET transition_id=? WHERE outcome_id=?",
+            ("csd-goal-terminal-transition:tampered", row["outcome_id"]),
+        )
+        changed = self.store._db.execute(
+            "SELECT transition_id FROM goal_terminal_current WHERE outcome_id=?",
+            (row["outcome_id"],),
+        ).fetchone()
+        self.assertEqual(changed["transition_id"], "csd-goal-terminal-transition:tampered")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_goal_outcomes()
 
     def test_recovery_repairs_current_table_tamper(self):
         self._accept_one()
