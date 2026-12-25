@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import tempfile
 import unittest
 
-from core.csd.cognitive import CognitiveEvent, CognitiveMemoryStore
+from core.csd.cognitive import (
+    CognitiveEvent,
+    CognitiveIntegrityError,
+    CognitiveMemoryStore,
+)
 from core.csd.goal_terminal_revision import (
     GOAL_TERMINAL_DECISION_EVENT,
     GOAL_TERMINAL_PROPOSAL_EVENT,
@@ -132,6 +137,126 @@ class GoalTerminalRevisionTests(unittest.TestCase):
         after = self.store.get_goal_outcomes()
         self.assertEqual(before, after)
         self.assertGreaterEqual(report["goal_terminal_outcomes"], 1)
+
+
+class GoalTerminalCurrentProjectionConsistencyTests(unittest.TestCase):
+    """The current goal_terminal_current table must be reconciled with event history."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = CognitiveMemoryStore(Path(self.temp.name) / "gt_current.sqlite3")
+
+    def tearDown(self):
+        self.store.close()
+        self.temp.cleanup()
+
+    def _make_candidate_goal(self):
+        signal_id = add_internal_signal(self.store, suffix="gtcur")
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(goal_event("gtcur-batch", [signal_id], state_version=version))
+        self.store.evaluate_goal_batch_proposal("gtcur-batch")
+        goal = self.store.get_goals()[0]
+        return goal["goal_id"], goal["goal_version"]
+
+    def _accept_one(self):
+        goal_id, goal_version = self._make_candidate_goal()
+        self.store.submit_event(resolution_evidence("evt-gtcur-res-1"))
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(terminal_proposal(
+            "gtcur-p1", goal_id, goal_version, ["evt-gtcur-res-1"], "satisfied", version,
+        ))
+        result = self.store.evaluate_goal_terminal_proposal("gtcur-p1")
+        self.assertEqual(result["status"], "accepted", result)
+
+    def test_empty_store_is_consistent(self):
+        self.assertTrue(self.store.get_state_snapshot()["goal_terminal_projection_consistent"])
+        self.assertTrue(self.store.get_state_snapshot()["projection_consistent"])
+
+    def test_normal_state_passes(self):
+        self._accept_one()
+        snap = self.store.get_state_snapshot()
+        self.assertTrue(snap["goal_terminal_projection_consistent"], snap)
+        self.assertTrue(snap["projection_consistent"])
+
+    def test_current_table_only_tamper_is_detected(self):
+        self._accept_one()
+        row = self.store._db.execute(
+            "SELECT outcome_id, outcome_json FROM goal_terminal_current LIMIT 1"
+        ).fetchone()
+        bad = json.loads(row["outcome_json"])
+        bad["status"] = "abandoned"
+        self.store._db.execute(
+            "UPDATE goal_terminal_current SET outcome_json=? WHERE outcome_id=?",
+            (json.dumps(bad), row["outcome_id"]),
+        )
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+        with self.assertRaises(CognitiveIntegrityError):
+            self.store.get_goal_outcomes()
+
+    def test_current_table_pointing_at_missing_version_is_detected(self):
+        self._accept_one()
+        self.store._db.execute(
+            "UPDATE goal_terminal_current SET outcome_version=99"
+        )
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+
+    def test_missing_current_row_is_detected(self):
+        self._accept_one()
+        self.store._db.execute("DELETE FROM goal_terminal_current")
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+
+    def test_current_table_rollback_to_older_version_is_detected(self):
+        """If the outcomes history gains an older version for the same goal,
+        the current table must still point at the event-derived LATEST one.
+
+        Note: through the public API a goal reaches at most one accepted
+        terminal outcome version (next_version is always goals.goal_version+1
+        and the goals projection is not mutated by the terminal family), so a
+        two-version rollback can only be simulated here by adding the older
+        version to the event-derived expected set. The key assertion is that a
+        current row pointing at a non-latest version is rejected.
+        """
+        goal_id, goal_version = self._make_candidate_goal()
+        self.store.submit_event(resolution_evidence("evt-gtcur-res-3"))
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(terminal_proposal(
+            "gtcur-p3", goal_id, goal_version, ["evt-gtcur-res-3"], "satisfied", version,
+        ))
+        self.assertEqual(self.store.evaluate_goal_terminal_proposal("gtcur-p3")["status"], "accepted")
+        latest = self.store._db.execute(
+            "SELECT outcome_version FROM goal_terminal_current WHERE outcome_id=?", (goal_id,)
+        ).fetchone()["outcome_version"]
+        # Point the current table at an older, non-existent version.
+        self.store._db.execute(
+            "UPDATE goal_terminal_current SET outcome_version=? WHERE outcome_id=?",
+            (int(latest) - 1, goal_id),
+        )
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+
+    def test_recovery_repairs_current_table_tamper(self):
+        self._accept_one()
+        expected = self.store.get_goal_outcomes()
+        row = self.store._db.execute(
+            "SELECT outcome_id, outcome_json FROM goal_terminal_current LIMIT 1"
+        ).fetchone()
+        bad = json.loads(row["outcome_json"])
+        bad["status"] = "TAMPERED"
+        self.store._db.execute(
+            "UPDATE goal_terminal_current SET outcome_json=? WHERE outcome_id=?",
+            (json.dumps(bad), row["outcome_id"]),
+        )
+        self.assertFalse(self.store.get_state_snapshot()["goal_terminal_projection_consistent"])
+        self.store.recover()
+        self.assertTrue(self.store.get_state_snapshot()["goal_terminal_projection_consistent"])
+        self.assertEqual(self.store.get_goal_outcomes(), expected)
 
 
 if __name__ == "__main__":

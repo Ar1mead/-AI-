@@ -564,6 +564,7 @@ class CognitivePreferenceMixin:
 
         # Reconcile preference versions/current against accepted decisions.
         expected_versions: dict[tuple[str, int], str] = {}
+        expected_version_meta: dict[tuple[str, int], tuple[str, str]] = {}
         for proposal_id, (decision_id, payload, sequence) in expected_decisions.items():
             if payload.get("outcome") != "accepted":
                 continue
@@ -572,15 +573,54 @@ class CognitivePreferenceMixin:
                 self._raise_cognitive_integrity("accepted preference decision has no state")
             key = (str(state.get("state_id")), int(state.get("version", 0)))
             expected_versions[key] = _canonical(state)
+            expected_version_meta[key] = (
+                str(decision_id),
+                str(payload.get("transition_id") or ""),
+            )
         version_rows = self._db.execute(
-            "SELECT state_id,state_version,state_json FROM preference_versions"
+            "SELECT state_id,state_version,decision_event_id,transition_id,state_json "
+            "FROM preference_versions"
         ).fetchall()
         if len(version_rows) != len(expected_versions):
             self._raise_cognitive_integrity("preference version projection row count differs from event history")
         for row in version_rows:
             key = (row["state_id"], int(row["state_version"]))
-            if expected_versions.get(key) != row["state_json"]:
+            expected_meta = expected_version_meta.get(key)
+            if (
+                expected_versions.get(key) != row["state_json"]
+                or expected_meta is None
+                or row["decision_event_id"] != expected_meta[0]
+                or row["transition_id"] != expected_meta[1]
+            ):
                 self._raise_cognitive_integrity("preference version projection differs from event history")
+
+        # Reconcile the current preference table against the latest accepted
+        # version for each state_id. A current-only tamper or a rollback to an
+        # older version must fail here, not silently pass the version check.
+        latest_versions: dict[str, tuple[int, str]] = {}
+        for (state_id, version), state_json in expected_versions.items():
+            prior = latest_versions.get(state_id)
+            if prior is None or version > prior[0]:
+                latest_versions[state_id] = (version, state_json)
+        current_rows = self._db.execute(
+            "SELECT state_id,state_version,decision_event_id,transition_id,state_json FROM preferences"
+        ).fetchall()
+        if len(current_rows) != len(latest_versions):
+            self._raise_cognitive_integrity("latest preference projection row count differs from event history")
+        for row in current_rows:
+            latest = latest_versions.get(row["state_id"])
+            expected_meta = expected_version_meta.get((row["state_id"], latest[0])) if latest else None
+            if (
+                latest is None
+                or int(row["state_version"]) != latest[0]
+                or row["state_json"] != latest[1]
+                or expected_meta is None
+                or row["decision_event_id"] != expected_meta[0]
+                or row["transition_id"] != expected_meta[1]
+            ):
+                self._raise_cognitive_integrity(
+                    "latest preference projection differs from event history"
+                )
 
     def _accepted_preference_count(self) -> int:
         return int(self._db.execute("SELECT COUNT(*) FROM preference_versions").fetchone()[0])

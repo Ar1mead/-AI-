@@ -524,6 +524,7 @@ class CognitiveGoalTerminalMixin:
             self._raise_cognitive_integrity("goal terminal decision references a missing proposal event")
 
         expected_versions: dict[tuple[str, int], str] = {}
+        expected_version_meta: dict[tuple[str, int], tuple[str, str]] = {}
         for decision_id, payload in expected_decisions.values():
             if payload.get("outcome") != "accepted":
                 continue
@@ -532,12 +533,56 @@ class CognitiveGoalTerminalMixin:
                 self._raise_cognitive_integrity("accepted goal terminal decision has no state")
             key = (str(state.get("goal_id")), int(state.get("version", 0)))
             expected_versions[key] = _canonical(state)
+            expected_version_meta[key] = (
+                str(decision_id),
+                str(payload.get("transition_id") or ""),
+            )
         version_rows = self._db.execute(
-            "SELECT outcome_id,outcome_version,outcome_json FROM goal_terminal_outcomes"
+            "SELECT outcome_id,outcome_version,decision_event_id,transition_id,outcome_json "
+            "FROM goal_terminal_outcomes"
         ).fetchall()
         if len(version_rows) != len(expected_versions):
             self._raise_cognitive_integrity("goal terminal outcome projection row count differs from event history")
         for row in version_rows:
             key = (row["outcome_id"], int(row["outcome_version"]))
-            if expected_versions.get(key) != row["outcome_json"]:
+            expected_meta = expected_version_meta.get(key)
+            if (
+                expected_versions.get(key) != row["outcome_json"]
+                or expected_meta is None
+                or row["decision_event_id"] != expected_meta[0]
+                or row["transition_id"] != expected_meta[1]
+            ):
                 self._raise_cognitive_integrity("goal terminal outcome projection differs from event history")
+
+        # Reconcile the current goal-terminal table against the latest accepted
+        # version for each goal_id. A current-only tamper or a rollback to an
+        # older version must fail here, not silently pass the version check.
+        latest_versions: dict[str, tuple[int, str]] = {}
+        for (goal_id, version), state_json in expected_versions.items():
+            prior = latest_versions.get(goal_id)
+            if prior is None or version > prior[0]:
+                latest_versions[goal_id] = (version, state_json)
+        current_rows = self._db.execute(
+            "SELECT outcome_id,outcome_version,decision_event_id,transition_id,outcome_json "
+            "FROM goal_terminal_current"
+        ).fetchall()
+        if len(current_rows) != len(latest_versions):
+            self._raise_cognitive_integrity(
+                "latest goal terminal projection row count differs from event history"
+            )
+        for row in current_rows:
+            latest = latest_versions.get(row["outcome_id"])
+            expected_meta = (
+                expected_version_meta.get((row["outcome_id"], latest[0])) if latest else None
+            )
+            if (
+                latest is None
+                or int(row["outcome_version"]) != latest[0]
+                or row["outcome_json"] != latest[1]
+                or expected_meta is None
+                or row["decision_event_id"] != expected_meta[0]
+                or row["transition_id"] != expected_meta[1]
+            ):
+                self._raise_cognitive_integrity(
+                    "latest goal terminal projection differs from event history"
+                )

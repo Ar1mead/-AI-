@@ -3280,6 +3280,16 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitivePreferenceMixin, C
                     goal_consistent = True
                 except CognitiveIntegrityError:
                     goal_consistent = False
+            preference_consistent = True
+            try:
+                self._assert_preference_projection_consistent()
+            except CognitiveIntegrityError:
+                preference_consistent = False
+            goal_terminal_consistent = True
+            try:
+                self._assert_goal_terminal_projection_consistent()
+            except CognitiveIntegrityError:
+                goal_terminal_consistent = False
             return {
                 "event_count": int(db.execute("SELECT COUNT(*) FROM events").fetchone()[0]),
                 "state_version": state_version,
@@ -3294,7 +3304,15 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitivePreferenceMixin, C
                 "goal_activation_proposal_count": int(db.execute("SELECT COUNT(*) FROM goal_activation_proposals").fetchone()[0]),
                 "goal_pause_resume_proposal_count": int(db.execute("SELECT COUNT(*) FROM goal_pause_resume_proposals").fetchone()[0]),
                 "goal_projection_consistent": goal_consistent,
-                "projection_consistent": memory_consistent and motivation_consistent and goal_consistent,
+                "preference_projection_consistent": preference_consistent,
+                "goal_terminal_projection_consistent": goal_terminal_consistent,
+                "projection_consistent": (
+                    memory_consistent
+                    and motivation_consistent
+                    and goal_consistent
+                    and preference_consistent
+                    and goal_terminal_consistent
+                ),
             }
 
     def recover(self) -> dict[str, int]:

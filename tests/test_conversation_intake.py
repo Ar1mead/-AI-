@@ -671,6 +671,159 @@ class CognitiveIntegrityFailClosedTests(unittest.TestCase):
             "the observation event must not be written when the projection is corrupt",
         )
 
+    # --- projection integrity: preference and goal-terminal families -----
+
+    def _seed_preference(self):
+        """Accept one real preference through CSD so its projection has a row."""
+        from tests.test_csd_preference_revision import interaction, proposal
+        for i in range(2):
+            self.store.submit_event(interaction(f"penc-{i}", at=f"2026-12-03T1{i}:00:00+00:00"))
+        self.store.submit_event(proposal(
+            "pref-intake-1", "pref-state-1", ["evt-penc-0", "evt-penc-1"], based_on=0,
+        ))
+        result = self.store.evaluate_preference_proposal("pref-intake-1")
+        self.assertEqual(result["status"], "accepted", result)
+
+    def test_corrupted_preference_projection_fails_closed_without_writing(self):
+        """A corrupted preference projection must abort intake BEFORE any write.
+
+        get_state_snapshot() previously checked only accepted-memory, motivation
+        and goal projections, so projection_consistent was True while the
+        preference family was inconsistent. Intake would proceed and append
+        events to a store that is not fully consistent.
+        """
+        self._seed_preference()
+        self.assertTrue(self.store.get_state_snapshot()["projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT state_id, state_version FROM preference_versions LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE preference_versions SET state_json='{}' WHERE state_id=? AND state_version=?",
+            (row["state_id"], row["state_version"]),
+        )
+        # The snapshot must now report the preference family as inconsistent.
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["preference_projection_consistent"])
+        self.assertFalse(snap["projection_consistent"])
+
+        events_before = self.store._db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        provider = FakeProvider(new_decision())
+        result = self._run(provider, "User now prefers window seats")
+        self.assertEqual(result.status, "failed")
+        self.assertIsNone(result.memory_id)
+        self.assertEqual(provider.calls, 0, "the model must not be consulted")
+        self.assertEqual(
+            self.store._db.execute("SELECT COUNT(*) FROM events").fetchone()[0],
+            events_before,
+            "no cognitive event may be written when the preference projection is inconsistent",
+        )
+
+    def _seed_goal_terminal(self):
+        """Accept one real goal terminal outcome through CSD."""
+        from tests.test_csd_goal_terminal_revision import resolution_evidence, terminal_proposal
+        from tests.test_csd_goals import add_internal_signal, goal_event
+        signal_id = add_internal_signal(self.store, suffix="intake-gt")
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(goal_event("intake-gt-batch", [signal_id], state_version=version))
+        self.store.evaluate_goal_batch_proposal("intake-gt-batch")
+        goal = self.store.get_goals()[0]
+        self.store.submit_event(resolution_evidence("evt-intake-res-1"))
+        version = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(terminal_proposal(
+            "intake-gt-p1", goal["goal_id"], goal["goal_version"],
+            ["evt-intake-res-1"], "satisfied", version,
+        ))
+        result = self.store.evaluate_goal_terminal_proposal("intake-gt-p1")
+        self.assertEqual(result["status"], "accepted", result)
+
+    def test_corrupted_goal_terminal_projection_fails_closed_without_writing(self):
+        """A corrupted goal-terminal projection must abort intake BEFORE any write."""
+        self._seed_goal_terminal()
+        self.assertTrue(self.store.get_state_snapshot()["projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT outcome_id, outcome_version FROM goal_terminal_outcomes LIMIT 1"
+        ).fetchone()
+        self.store._db.execute(
+            "UPDATE goal_terminal_outcomes SET outcome_json='{}' WHERE outcome_id=? AND outcome_version=?",
+            (row["outcome_id"], row["outcome_version"]),
+        )
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"])
+        self.assertFalse(snap["projection_consistent"])
+
+        events_before = self.store._db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        provider = FakeProvider(new_decision())
+        result = self._run(provider, "User now prefers window seats")
+        self.assertEqual(result.status, "failed")
+        self.assertIsNone(result.memory_id)
+        self.assertEqual(provider.calls, 0, "the model must not be consulted")
+        self.assertEqual(
+            self.store._db.execute("SELECT COUNT(*) FROM events").fetchone()[0],
+            events_before,
+            "no cognitive event may be written when the goal-terminal projection is inconsistent",
+        )
+
+    def test_corrupted_preference_current_table_fails_closed_without_writing(self):
+        """A tampered `preferences` current-state table must abort intake before
+        any write. The version table stays intact, so this exercises the new
+        current-table reconciliation, not the old versions check."""
+        self._seed_preference()
+        self.assertTrue(self.store.get_state_snapshot()["projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT state_id, state_json FROM preferences LIMIT 1"
+        ).fetchone()
+        bad = json.loads(row["state_json"])
+        bad["statement"] = "User prefers loud middle seats"
+        self.store._db.execute(
+            "UPDATE preferences SET state_json=? WHERE state_id=?",
+            (json.dumps(bad), row["state_id"]),
+        )
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["preference_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+
+        events_before = self.store._db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        provider = FakeProvider(new_decision())
+        result = self._run(provider, "User now prefers window seats")
+        self.assertEqual(result.status, "failed")
+        self.assertIsNone(result.memory_id)
+        self.assertEqual(provider.calls, 0, "the model must not be consulted")
+        self.assertEqual(
+            self.store._db.execute("SELECT COUNT(*) FROM events").fetchone()[0],
+            events_before,
+            "no cognitive event may be written when the preference current table is inconsistent",
+        )
+
+    def test_corrupted_goal_terminal_current_table_fails_closed_without_writing(self):
+        """A tampered `goal_terminal_current` table must abort intake before any
+        write. `goal_terminal_outcomes` stays intact."""
+        self._seed_goal_terminal()
+        self.assertTrue(self.store.get_state_snapshot()["projection_consistent"])
+        row = self.store._db.execute(
+            "SELECT outcome_id, outcome_json FROM goal_terminal_current LIMIT 1"
+        ).fetchone()
+        bad = json.loads(row["outcome_json"])
+        bad["status"] = "abandoned"
+        self.store._db.execute(
+            "UPDATE goal_terminal_current SET outcome_json=? WHERE outcome_id=?",
+            (json.dumps(bad), row["outcome_id"]),
+        )
+        snap = self.store.get_state_snapshot()
+        self.assertFalse(snap["goal_terminal_projection_consistent"], snap)
+        self.assertFalse(snap["projection_consistent"])
+
+        events_before = self.store._db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        provider = FakeProvider(new_decision())
+        result = self._run(provider, "User now prefers window seats")
+        self.assertEqual(result.status, "failed")
+        self.assertIsNone(result.memory_id)
+        self.assertEqual(provider.calls, 0, "the model must not be consulted")
+        self.assertEqual(
+            self.store._db.execute("SELECT COUNT(*) FROM events").fetchone()[0],
+            events_before,
+            "no cognitive event may be written when the goal-terminal current table is inconsistent",
+        )
+
     def test_retry_path_also_checks_projection_consistency(self):
         """The retry path re-reads state_version; it must use the same
         consistency-checked helper as the pre-flight, not a bare snapshot."""
