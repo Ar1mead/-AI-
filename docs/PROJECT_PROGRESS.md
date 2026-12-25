@@ -1,3 +1,26 @@
+## 后续修复汇总（H1/H2、D4、D5、fail-closed、投影预检、memory_id）— 2026-12-26
+
+- 接续 2026-12-04 的接手审查，在本地 `repos\AI` 从 `main@52a7faa` 拉出分支 `fix/csd-integrity-intake` 提交并推送；`main` 保持 `52a7faa`。正式仓库 `Ar1mead/QQBOT` 未触碰。
+- **H1/H2**：新增 `core/csd/memory_intake.py::related_memory_candidates()`（经 `core/csd/__init__.py` 导出），从真实 CSD 记忆的 `claims[]`/`content` 取文本；`OllamaIntakeProvider.decide()` 同时兼容完整记录与扁平候选。`qqbot_host/conversation_intake.py` 正常与重试路径都检索真实 accepted 记忆后传入。此前模型看到的是空列表 + 不存在的 `text` 字段。
+- **D4**：抽取 `resolve_revision_target()` 唯一解析入口，正常/重试路径共用；重试路径重新读 `state_version` 并解析 revision target，经 CSD 原有 `resolve_accepted_claim_reference()` 校验归属与 claim digest。不再无条件 `revises = None` 丢弃修订。
+- **D5**：`_load_related_candidates()` 区分 `PriorMemoryContextError`（WARNING）与其他异常（ERROR + traceback），均降级为 `[]`，日志不含对话/记忆正文。
+- **fail-closed**：`_load_related_candidates()`、`resolve_revision_target()` 对 `CognitiveIntegrityError` 显式重新抛出（不落入通用降级）；`process_conversation_end()` 外层包装捕获它返回 `status="failed", memory_id=None`，不调用模型、不写新记忆/修订/侧车。新增 `CognitiveStateCorruptedError`。
+- **投影预检**：`get_state_snapshot()` 会吞掉投影断言只返回 `projection_consistent=False`；新增 `_read_consistent_state_version()` 同时检查事件历史与投影并抛 `CognitiveIntegrityError`，预检与重试路径共用。投影损坏不再先写观察事件。
+- **memory_id**：成功路径优先经 `outcome["decision_event_id"]` → `store.get_event()` 取 `memory_id`（`get_event` 不做投影断言），避免接受记忆后回退 `get_memories()` 在投影损坏时把成功报告为 `failed`。
+- **demo**：`scripts/demo_intake.py` 在 `status == "failed"` 时提前返回。
+- **验证**（本机 Windows 11 / CPython 3.12.14 / DSH 沙箱）：`python tools/run_tests.py AI test_conversation_intake` → **Ran 32 tests — OK**；`test_csd_memory_intake`、`test_csd_intake_retry`、`test_review_queue`、`test_csd_memory_revision`、`test_csd_memory_revision_integration` → **Ran 60 tests — OK**；`py_compile` 通过。**未运行全量测试**。红-绿验证：临时去掉投影预检时 `AssertionError: 4 != 3`；临时去掉 memory_id 修复时 `AssertionError: 'failed' != 'stored'`。
+- **仍未处理**：H3、H4、H5、H6/H7、M1–M12、日志 handler 未配置、`demo_intake.py` 的 `failed` 分支无自动化测试。详见 `docs/HANDOFF_CURRENT.md` §0.-2 与工作区 `docs/REVIEW_2026-12-04.md`。
+
+## 新窗口接手审查 + 修订分叉守卫修复 — 2026-12-04（本地工作副本，未推送）
+
+- **核查基线**：正式仓库 `Ar1mead/QQBOT` main@`fcec18d`，开发分支/PR #1 head `951ad12`；PR #1 Open/Draft/Unmerged/base=main（`mergeable_state=dirty`，5 个 add/add 冲突未处理）。最近 CI 为 Run #828@`3b30c13`（11-29 全绿，663 测试/平台），之后无 CI。`-AI-` = QQBOT 分支 1851 个相同提交 + 1 个提交 `52a7faa`（+5500 行）。
+- **本机真实测试**（Windows 11 / CPython 3.12.14 / DSH 沙箱）：QQBOT 679 测试 → 636 通过 / 0 逻辑失败 / 30 沙箱错误 / 8 跳过；`-AI-` 修复前 913 → 854 通过 / 0 逻辑失败 / 30 沙箱错误 / 8 跳过。16 项 SCM 测试首次在本机通过。30 个沙箱错误 = `CreateAppContainerProfile` + ACL 限制，CI 上通过。
+- **`-AI-` 审查**：用户 15 项疑虑 → 10 项确认、5 项部分确认、0 项不成立。完整报告：工作区 `docs/REVIEW_2026-12-04.md`。
+- **已修复 — 修订分叉守卫（C1+M7）**：`_apply_decision` 此前接受两个指向同一 `(memory_id, claim_id)` 的 `revise` 决策，之后 `revision_chain()`/`current_claim_view()` 抛 `ambiguous revision chain`，而 `recover()` 与一致性检查不报错——权威状态进入不可读且无裁决路径。修复：决策事务内扫描 `accepted_memories`，已有修订指向同一目标则抛 `CognitiveIntegrityError("revision fork rejected")`；`revision_chain()` 匹配后继时同时要求 memory_id 与 claim_id 匹配。文件：`core/csd/cognitive.py`（+27）、`core/csd/memory_revision.py`（+13/-3）、`tests/test_csd_memory_revision_integration.py`（+2 测试）、`tests/test_csd_memory_revision.py`（+1 测试）。
+- **验证**：`python tools/run_tests.py AI test_csd_memory_revision_integration test_csd_memory_revision` → 25 tests OK；全量 `-AI-` 913 → **916 tests，0 个非沙箱失败**，无回归。复现脚本 `tools/repro_fork_revision.py`：修复前 p3 被接受且读取器 raise；修复后 p3 被拒、链可读、Recovery 通过。
+- **未修复**（见报告）：H1/H2 生产路径模型看不到旧记忆；H3 `importance_weight` 从未持久化；H4 偏好 `is_direct_statement` 硬编码 True；H5 混合检索 33+ 记忆 ValueError；H6/H7 intake 侧车 source 绑定错误；M1 ASM 布尔不严格；M3 日记隐私黑名单 fail-open；M4-M12。
+- **约束**：修改仅在本地 `E:\deepseek（chajian）\gongZuoQu\repos\AI`，**未 commit、未 push**。PR #1 规则不变。守卫在 Recovery 重放时同样生效：含分叉的旧日志会 fail closed，这是正确行为（CSD 不应恢复自己无法读取的状态）。
+
 ## SCM callback exception / terminal-status race hardening — 2026-11-29
 
 - A second static concurrency pass found that `handler()` previously appended callback exceptions after leaving the lifecycle lock. If `SERVICE_STOP_PENDING` publication failed after the stop signal woke the body, the body could enter finalization and read an empty `callback_errors` list before the callback recorded the failure. The finalizer also computed `failed` before acquiring the lock inside `publish()`.

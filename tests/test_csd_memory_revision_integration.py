@@ -18,6 +18,7 @@ from core.csd import (
 from core.csd.cognitive import (
     GROUNDED_PROPOSAL_EVENT,
     OBSERVATION_EVENT,
+    CognitiveIntegrityError,
 )
 from core.csd.memory_revision import current_claim_view, revision_chain
 from core.csd.accepted_claim_references import resolve_accepted_claim_reference
@@ -175,6 +176,133 @@ class RevisionIntegrationTests(unittest.TestCase):
         with self.assertRaises(Exception):
             self.store.evaluate_proposal("p-bad")
         self.assertEqual(len(self.store.get_memories()), 1)
+
+    def test_second_revision_of_same_claim_is_rejected_as_fork(self):
+        """ADR 0003/0004 fork guard.
+
+        Before the guard, CSD accepted two revisions that both targeted the
+        same (memory_id, claim_id). The accepted state was then unreadable:
+        ``revision_chain``/``current_claim_view`` raised "ambiguous revision
+        chain" while consistency checks and Recovery treated the log as valid.
+        The store must reject the second revision at decision time.
+        """
+        self._observation("evt-obs-window", "The user chose the window seat.")
+        self._observation("evt-obs-corner", "The user chose the quiet corner.")
+        self._observation("evt-obs-aisle", "The user chose the aisle seat.")
+        self.store.submit_event(self._proposal(
+            event_id="evt-p-original", proposal_id="p-original",
+            claims=[self._source_claim("claim-window", "window seat", "evt-obs-window")],
+            state_version=0,
+        ))
+        self.store.evaluate_proposal("p-original")
+        original = self.store.get_memories()[0]
+        version = self.store.get_state_snapshot()["state_version"]
+        resolved = resolve_accepted_claim_reference(
+            self.store, memory_id=original["memory_id"], claim_id="claim-window",
+            expected_state_version=version,
+        )
+        target = {
+            "memory_id": original["memory_id"],
+            "claim_id": "claim-window",
+            "claim_digest": resolved["claim_digest"],
+        }
+
+        # First revision of claim-window: accepted.
+        self.store.submit_event(self._proposal(
+            event_id="evt-p-rev1", proposal_id="p-rev1",
+            claims=[self._source_claim("claim-corner", "quiet corner", "evt-obs-corner")],
+            state_version=version, revises=target,
+        ))
+        first = self.store.evaluate_proposal("p-rev1")
+        self.assertEqual(first["status"], "accepted")
+
+        # Second revision of the SAME claim: must be rejected as a fork.
+        version_after_first = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(self._proposal(
+            event_id="evt-p-rev2", proposal_id="p-rev2",
+            claims=[self._source_claim("claim-aisle", "aisle seat", "evt-obs-aisle")],
+            state_version=version_after_first, revises=target,
+        ))
+        with self.assertRaises(CognitiveIntegrityError) as ctx:
+            self.store.evaluate_proposal("p-rev2")
+        self.assertIn("revision fork rejected", str(ctx.exception))
+
+        # The store must remain in the readable single-chain state.
+        memories = self.store.get_memories()
+        self.assertEqual(
+            [m["proposal_id"] for m in memories], ["p-original", "p-rev1"],
+        )
+        chain = revision_chain(memories, topic_claim_id="claim-window")
+        self.assertEqual(
+            [m["memory_id"] for m in chain],
+            [original["memory_id"], memories[1]["memory_id"]],
+        )
+        self.assertEqual(
+            current_claim_view(memories, topic_claim_id="claim-window")["claim_id"],
+            "claim-corner",
+        )
+
+        # Recovery from the event log must reproduce the same readable state.
+        self.store.close()
+        self.store = CognitiveMemoryStore(Path(self.temp.name) / "revision_e2e.sqlite3")
+        self.store.recover()
+        recovered = self.store.get_memories()
+        self.assertEqual([m["proposal_id"] for m in recovered], ["p-original", "p-rev1"])
+        self.assertEqual(
+            current_claim_view(recovered, topic_claim_id="claim-window")["claim_id"],
+            "claim-corner",
+        )
+
+    def test_chain_revision_of_a_different_claim_in_same_memory_is_allowed(self):
+        """The fork guard is claim-scoped, not memory-scoped.
+
+        Revising a *different* claim of the same original memory is a legitimate
+        second revision and must still be accepted; only a second revision of the
+        *same* claim is a fork.
+        """
+        self._observation("evt-obs-m1", "The user chose the window seat and paid cash.")
+        self._observation("evt-obs-m2", "The user chose the quiet corner.")
+        self._observation("evt-obs-m3", "The user paid by card.")
+        self.store.submit_event(self._proposal(
+            event_id="evt-p-m1", proposal_id="p-m1",
+            claims=[
+                self._source_claim("claim-seat", "window seat", "evt-obs-m1"),
+                self._source_claim("claim-pay", "paid cash", "evt-obs-m1"),
+            ],
+            state_version=0,
+        ))
+        self.store.evaluate_proposal("p-m1")
+        original = self.store.get_memories()[0]
+        version = self.store.get_state_snapshot()["state_version"]
+        seat = resolve_accepted_claim_reference(
+            self.store, memory_id=original["memory_id"], claim_id="claim-seat",
+            expected_state_version=version,
+        )["claim_digest"]
+        pay = resolve_accepted_claim_reference(
+            self.store, memory_id=original["memory_id"], claim_id="claim-pay",
+            expected_state_version=version,
+        )["claim_digest"]
+
+        self.store.submit_event(self._proposal(
+            event_id="evt-p-m2", proposal_id="p-m2",
+            claims=[self._source_claim("claim-corner", "quiet corner", "evt-obs-m2")],
+            state_version=version,
+            revises={"memory_id": original["memory_id"], "claim_id": "claim-seat", "claim_digest": seat},
+        ))
+        self.assertEqual(self.store.evaluate_proposal("p-m2")["status"], "accepted")
+        version2 = self.store.get_state_snapshot()["state_version"]
+        self.store.submit_event(self._proposal(
+            event_id="evt-p-m3", proposal_id="p-m3",
+            claims=[self._source_claim("claim-card", "paid by card", "evt-obs-m3")],
+            state_version=version2,
+            revises={"memory_id": original["memory_id"], "claim_id": "claim-pay", "claim_digest": pay},
+        ))
+        self.assertEqual(self.store.evaluate_proposal("p-m3")["status"], "accepted")
+        self.assertEqual(len(self.store.get_memories()), 3)
+        # Each lineage is a clean single chain.
+        memories = self.store.get_memories()
+        self.assertEqual(len(revision_chain(memories, topic_claim_id="claim-seat")), 2)
+        self.assertEqual(len(revision_chain(memories, topic_claim_id="claim-pay")), 2)
 
 
 if __name__ == "__main__":

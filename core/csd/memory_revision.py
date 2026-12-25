@@ -267,16 +267,23 @@ def revision_chain(
     current_claim_id = topic_claim_id
 
     # Follow revises links forward. A record is a successor when its revises
-    # link points at a claim in the current chain. Per ADR 0004, an ambiguous
-    # branch (two revisions of the same claim) and a cycle are NOT silently
-    # resolved -- that is a genuine conflict the user must decide. Fail closed.
+    # link points at (the current memory, the current claim) in the chain.
+    # Both parts are required: claim_id alone is not globally unique across
+    # memories, so matching on claim_id only could follow a revision that
+    # belongs to a different memory lineage.
+    # Per ADR 0004, an ambiguous branch (two revisions of the same claim) and
+    # a cycle are NOT silently resolved -- that is a genuine conflict the user
+    # must decide. Fail closed.
     visited_claims: set[str] = {topic_claim_id}
     visited_memories: set[str] = {str(root.get("memory_id", ""))}
     while True:
         successors: list[tuple[str, dict[str, Any], str]] = []
+        current_memory_id = str(chain[-1].get("memory_id", ""))
         for record in records:
             link = _revision_link(record)
             if link is None or link[1] != current_claim_id:
+                continue
+            if link[0] != current_memory_id:
                 continue
             claims = record.get("claims", [])
             for claim in claims:

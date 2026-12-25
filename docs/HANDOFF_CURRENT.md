@@ -1,5 +1,111 @@
 # 个体 AI 项目 — 当前交接入口
 
+## 0.-2 后续修复汇总（H1/H2、D4、D5、fail-closed、投影预检、memory_id）— 2026-12-26
+
+本节是 2026-12-04 接手审查之后继续完成的工作。**优先于 §0.-1 及下文所有历史条目。**
+修改位于本地 `repos\AI`，从远端 `-AI-` 的 `main@52a7faa` 出发，提交在分支 `fix/csd-integrity-intake` 上（**没有推送 `main`，`main` 仍为 `52a7faa`**）。正式仓库 `Ar1mead/QQBOT` **未触碰**。
+
+### 已完成并验证的修复
+
+1. **修订分叉守卫（C1+M7）**：`_apply_decision` 接受 `revise` 前检查是否已有 accepted 记忆指向同一 `(memory_id, claim_id)`，有则抛 `CognitiveIntegrityError("revision fork rejected")`；`revision_chain()` 匹配后继同时要求 memory_id 与 claim_id。文件：`core/csd/cognitive.py`、`core/csd/memory_revision.py`、`tests/test_csd_memory_revision*.py`。
+2. **H1/H2 模型真正看到旧记忆**：新增 `related_memory_candidates()`（`core/csd/memory_intake.py`，并经 `core/csd/__init__.py` 导出），从真实 CSD 记录的 `claims[]`/`content` 取文本，不再读不存在的 `memory["text"]`；`OllamaIntakeProvider.decide()` 同时接受完整记录与扁平候选。`qqbot_host/conversation_intake.py` 正常路径与重试路径均通过 `build_prior_memory_context()` 检索真实 accepted 记忆后传入。文件：`core/csd/memory_intake.py`、`core/csd/__init__.py`、`qqbot_host/conversation_intake.py`、`tests/test_conversation_intake.py`、`tests/test_csd_memory_intake.py`。
+3. **D4 重试路径不再丢弃修订**：抽出 `resolve_revision_target(store, decision, state_version)` 作为正常路径与重试路径的**唯一**解析入口；重试路径重新读取 `state_version` 后解析 `target_memory_id`/`target_claim_id`，经 CSD 原有 `resolve_accepted_claim_reference()` 校验归属与 claim digest。失败抛 `RevisionTargetError`（带 `reason` 码），调用方仍按原契约降级为新记忆并记录日志。
+4. **D5 检索错误不再静默**：`_load_related_candidates()` 区分 `PriorMemoryContextError`（WARNING）与其他异常（ERROR + traceback），两者都降级为 `[]` 并继续 intake；日志只记异常类型与消息，不记对话或记忆正文。
+5. **CognitiveIntegrityError 统一 fail-closed**：`_load_related_candidates()` 与 `resolve_revision_target()` 都在普通抓取分支**之前**显式重新抛出完整性异常；`process_conversation_end()` 作为外层包装捕获它，返回 `ConversationIntakeResult(status="failed", memory_id=None, ...)`，不再调用模型、不写记忆/修订链接/侧车。新增 `CognitiveStateCorruptedError` 类型用于区分语义。预检（步骤 0）在写入任何事件之前运行。
+6. **投影完整性预检 + 重试路径一致**：`get_state_snapshot()` 对投影不一致是**吞掉并返回 `projection_consistent=False`**，只读 `state_version` 会漏检。新增 `_read_consistent_state_version()` 同时检查该标志并抛 `CognitiveIntegrityError`；预检与重试路径都改用它，投影损坏时不再先写观察事件。
+7. **成功路径 memory_id 不再依赖投影读取**：新接受记忆时 `evaluate_proposal` 返回无 `decision` 键，原代码回退到 `store.get_memories()`（会做投影断言）；若此时投影损坏，会返回 `failed` 却已写入记忆。现在优先从 `outcome["decision_event_id"]` 经 `store.get_event()` 取 `memory_id`（`get_event` 不做投影断言）。
+8. **demo 调用方尊重 failed**：唯一实际调用方 `scripts/demo_intake.py` 在 `status == "failed"` 时提前返回，不再读取损坏的 store。
+
+### 实际测试（本机 Windows 11 / CPython 3.12.14 / DSH 沙箱）
+
+```
+python tools/run_tests.py AI test_conversation_intake            # Ran 32 tests — OK
+python tools/run_tests.py AI test_csd_memory_intake \
+    test_csd_intake_retry test_review_queue \
+    test_csd_memory_revision test_csd_memory_revision_integration # Ran 60 tests — OK
+python -m py_compile qqbot_host/conversation_intake.py tests/test_conversation_intake.py scripts/demo_intake.py  # OK
+```
+
+合计 92 项实际运行通过。**未运行全量测试**（按用户限制）。红-绿验证在临时副本上做过：去掉投影预检时观察事件多写 1 条（`4 != 3`）；去掉 memory_id 修复时得到 `'failed' != 'stored'`。
+
+### 仍未处理（见 `docs/REVIEW_2026-12-04.md`）
+
+H3（`importance_weight` 从未持久化）、H4（偏好 `is_direct_statement` 硬编码 True）、H5（混合检索 33+ 记忆 `ValueError`）、H6/H7（intake 侧车 `source_event_ids` 存 `observation_id` 且 `verify_binding` 恒真）、M1–M12、日志 handler 未配置（INFO 降级日志实际会被丢弃）、`demo_intake.py` 的 `failed` 分支无自动化测试。
+
+### 约束不变
+
+CSD 是唯一权威；不删除/改写不可变事件；Recovery 不重放外部副作用；PR #1 保持 Open/Draft/Unmerged/base=main；不得自行合并、改 base、rebase 或 force-push。
+
+---
+
+
+
+## 0.-1 新窗口接手审查与第一项修复 — 2026-12-04（本节优先于下文所有历史条目）
+
+本节由新接手的 AI 窗口在**本地工作副本**（`E:\deepseek（chajian）\gongZuoQu\repos\AI`，克隆自 GitHub `52a7faa`）完成。**未向 GitHub 推送任何内容**；修改仅在工作区，等用户审阅后决定是否提交。
+
+### 本轮核查的真实状态（以 GitHub 实时数据为准）
+
+- **正式仓库 `Ar1mead/QQBOT`**：默认分支 `main`@`fcec18d`；开发分支 `feature/csd-cognitive-memory-slice`@`951ad12`；PR #1 head 同为 `951ad12`。
+- **PR #1**：Open / Draft / Unmerged / base=`main`，**符合要求**。但 `mergeable_state=dirty`——与 main 有 5 个 add/add 冲突文件（`core/csd/README.md`、`docs/PROJECT_PROGRESS.md`、跨经历契约、replay 审计报告、`tests/test_csd_goals.py`）。feature 版本更完整；main 只有 8 个文档为主的提交。**未处理**（按规则不得 rebase/改 base）。
+- **GitHub Actions**：Run #828（`3b30c13`，2026-11-29）Ubuntu+Windows 全绿，663 测试/平台。**之后的提交（含 `951ad12`）没有任何 CI 记录**；`main` 零 CI。Workflow 只在 push 到 feature 分支时触发，无 `pull_request` 触发；path filters 不含 `qqbot_host/**`、`tests/test_windows_service.py`、`pyproject.toml`。
+- **本机真实测试基线**（Windows 11 / CPython 3.12.14 / SQLite 3.53.1，DSH Low-Integrity 沙箱）：
+  - QQBOT@`951ad12`：679 测试 → **636 通过 / 0 逻辑失败 / 30 沙箱环境错误 / 8 跳过**。
+  - `-AI-`@`52a7faa`（修复前）：913 测试 → **854 通过 / 0 逻辑失败 / 30 沙箱环境错误 / 8 跳过**。
+  - 30 个环境错误全部是沙箱限制（`CreateAppContainerProfile 0x80070005`×18、ACL `WinError 5`×12），两仓库完全相同，在 CI Run #828 上是通过的。**16 项 SCM 测试全部在本机通过**（此前文档反复标注"从未执行"的阻塞已解除）。
+- **`-AI-` 的真实性质**：它 = QQBOT 分支的 1851 个相同提交 + **1 个提交** `52a7faa`（2026-12-04，+5500 行）。不是独立项目，是未审查的巨型补丁。其"900 tests OK"声明基本属实（913 测试，854 通过），但测试通过 ≠ 设计正确。
+
+### 本轮对 `-AI-` 的代码审查结论
+
+三组并行审计 + 本人复现，用户列表的 15 项疑虑中 **10 项完全确认、5 项部分确认、0 项不成立**。完整报告见工作区 `docs/REVIEW_2026-12-04.md`。最严重者：
+
+- **C1（已修复，见下）**：CSD 接受对同一 claim 的两个并行修订，之后自己的读取器抛异常，Recovery 却认为状态合法。
+- **H1/H2（未修）**：生产路径 `conversation_intake.py:183,242` 传 `related_memories=[]`，且 `memory_intake.py:190-197` 读不存在的 `memory["text"]` 字段——模型永远看不到旧记忆，修订只能靠幻觉然后被静默降级为新记忆。
+- **H3（未修）**：`importance_weight` 从未持久化，遗忘功能在真实数据上是空操作。
+- **H4（未修）**：`preference_revision.py:277-280` 硬编码 `is_direct_statement=True`，行为观察被无条件提升为用户明确偏好。
+- **H5（未修）**：`prior_memory_context.py:297-301` 混合检索在 33+ 条记忆时 `ValueError`（已复现）。
+- **H6/H7（未修）**：intake 侧车 `source_event_ids` 存 `observation_id` 而非 event_id，`verify_binding` 是恒真式。
+- **M1（未修）**：ASM `authorization_decision()` 接受 `"yes"`/`1`/`{}` 作布尔。
+- **M3（未修）**：日记隐私路由是黑名单（未知消费者默认允许）。
+
+### 第一项修复：修订分叉守卫（C1 + M7）
+
+**原始问题**：两个 `revise` 提案指向同一 `(memory_id, claim_id)` 时都被 CSD 接受；`revision_chain()` / `current_claim_view()` 随后抛 `ambiguous revision chain`；`recover()` 和一致性检查不报错。数据卡死，无决策路径。
+
+**根本原因**：`cognitive.py::_apply_decision` 在 digest 校验后没有检查目标 claim 是否已被已接受的修订指向。ADR 0004 规定分叉要 fail closed 交用户裁决，但只在**读取层**实现了 fail closed，**写入层**没有阻止分叉进入权威状态。
+
+**修改文件**（本地，未提交）：
+- `core/csd/cognitive.py`（+27）：`_apply_decision` 接受 `revise` 前扫描 `accepted_memories`，若已有 `operation=="revise"` 的记忆指向同一 `(memory_id, claim_id)`，抛 `CognitiveIntegrityError("revision fork rejected: ...")`。守卫在决策事务内、digest 校验之后。
+- `core/csd/memory_revision.py`（+13/-3）：`revision_chain()` 匹配后继时同时要求 `memory_id` 和 `claim_id` 都匹配（此前只匹配 claim_id，claim_id 跨记忆不唯一）。
+- `tests/test_csd_memory_revision_integration.py`（+128）：新增 `test_second_revision_of_same_claim_is_rejected_as_fork`（第二个修订被拒、链可读、Recovery 后仍可读）和 `test_chain_revision_of_a_different_claim_in_same_memory_is_allowed`（守卫是 claim 级别，不误拒同一记忆的另一 claim 的修订）。
+- `tests/test_csd_memory_revision.py`（+15）：新增 `test_successor_must_match_both_memory_and_claim`（M7 回归）。
+
+**修复方案说明**：守卫在 Recovery 重放时同样生效。如果历史日志里已存在分叉决策，`recover()` 会 fail closed——这是正确的：CSD 不应静默恢复一个自己无法读取的状态。修复后不存在分叉进入日志的路径。
+
+**实际测试命令**：
+```
+python tools/run_tests.py AI test_csd_memory_revision_integration test_csd_memory_revision   # 25 tests OK
+python tools/run_tests.py AI -q                                                              # 916 tests, 0 non-sandbox failures
+```
+
+**测试结果**：`-AI-` 全量 913 → **916 测试**（+3 新增），**0 个非沙箱失败**，30 个沙箱环境错误与修复前完全相同，无回归。修复前复现脚本 `tools/repro_fork_revision.py` 显示 p3 被拒、链可读、`recover()` 通过。
+
+**尚存风险**：
+- 30 个沙箱环境错误需在**非沙箱真实终端**重跑确认（预期通过，CI 已通过）。
+- 本修复只阻止**新的**分叉；不提供已存在分叉的裁决路径（目前无生产数据，可接受）。
+- 守卫是 O(n) 扫描 `accepted_memories`，记忆量大时需加索引；当前规模可接受。
+- H1-H7、M1-M12 均未修复，见审查报告。
+
+**下一步优先事项**：
+1. 用户决定 `-AI-` 处置：建议**不合并**，只选择性移植已验证正确的组件。
+2. 若继续在 `-AI-` 上修：H1+H2（让模型真正看到旧记忆）是闭环的前提，优先级最高。
+3. 若回到 QQBOT：补 workflow 覆盖 `qqbot_host`，处理 PR 冲突演练。
+4. 第二阶段最小闭环需要真实的云端模型调用链——目前只有本地 Ollama 路径。
+
+**不能违反的架构约束**：CSD 唯一权威；修订 = 追加新记忆 + `revises` 链，旧记忆永不覆盖/作废（ADR 0003）；分叉交用户裁决不自动合并（ADR 0004）；分叉/环 fail closed；Recovery 不得重放外部副作用；PR #1 保持 Open/Draft/Unmerged/base=main。
+
+---
+
 **最后核对：** 2026-11-29（UTC+08:00）  
 **仓库：** `Ar1mead/QQBOT`  
 **活动分支：** `feature/csd-cognitive-memory-slice`  

@@ -208,6 +208,21 @@ class RevisionChainViewTests(unittest.TestCase):
             [m["memory_id"] for m in b],
         )
 
+    def test_successor_must_match_both_memory_and_claim(self):
+        """A revises link whose claim_id matches but memory_id does not is a
+        different lineage, not a successor. Matching on claim_id alone would
+        cross memory boundaries."""
+        from core.csd.memory_revision import current_claim_view, revision_chain
+        memories = [
+            self._memory("mem-1", "claim-1", "User likes window seats."),
+            # A different memory that happens to reuse claim_id "claim-1" but
+            # revises (mem-OTHER, claim-1) -- not mem-1's lineage.
+            self._memory("mem-x", "claim-9", "Unrelated.", revises=("mem-other", "claim-1")),
+        ]
+        chain = revision_chain(memories, topic_claim_id="claim-1")
+        self.assertEqual([m["memory_id"] for m in chain], ["mem-1"])
+        self.assertEqual(current_claim_view(memories, topic_claim_id="claim-1")["claim_id"], "claim-1")
+
 
 class RevisionChainEdgeCaseTests(unittest.TestCase):
     """ADR 0004: ambiguous/cyclic chains must fail closed, not silently pick."""

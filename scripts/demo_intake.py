@@ -39,6 +39,15 @@ def main() -> None:
         sidecar_path=demo_dir / "layers.json",
     )
     print("结果:", result.payload())
+    if result.status == "failed":
+        # The only real caller of process_conversation_end must respect the
+        # fail-closed result: CSD's cognitive state failed its integrity check,
+        # so nothing may be read back as if the intake succeeded (the store
+        # itself may reject reads) and no new memory was written.
+        print("\n本次对话未处理成功：CSD 认知状态完整性检查未通过，未写入新记忆。")
+        print("请先执行 Recovery 修复 CSD 后再重试本次对话。")
+        store.close()
+        return
     memories = store.get_memories()
     print(f"\n已存记忆: {len(memories)} 条")
     for m in memories:

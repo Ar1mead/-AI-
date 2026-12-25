@@ -2298,6 +2298,33 @@ class CognitiveMemoryStore(CognitiveMotivationMixin, CognitivePreferenceMixin, C
                     from .memory_revision import _canonical as _rev_canonical, _digest as _rev_digest
                     if resolved.get("claim") is None or _rev_digest(_rev_canonical(resolved["claim"])) != revises.get("claim_digest"):
                         raise CognitiveIntegrityError("revision decision claim digest mismatch")
+                    # ADR 0003/0004 fork guard: the authoritative store must never
+                    # accept a second revision of a claim that an already-accepted
+                    # memory revises. Without this guard the store accepts a state
+                    # that its own chain reader refuses to display (ambiguous
+                    # revision chain) and that Recovery treats as consistent.
+                    # Resolve a fork explicitly (supersede/void) rather than
+                    # silently allowing parallel revisions of the same claim.
+                    target_memory_id = str(revises.get("memory_id", ""))
+                    target_claim_id = str(revises.get("claim_id", ""))
+                    for row in db.execute(
+                        "SELECT memory_id, memory_json FROM accepted_memories"
+                    ).fetchall():
+                        prior = json.loads(row["memory_json"])
+                        if prior.get("operation") != "revise":
+                            continue
+                        prior_link = prior.get("revises")
+                        if not isinstance(prior_link, Mapping):
+                            continue
+                        if (
+                            str(prior_link.get("memory_id", "")) == target_memory_id
+                            and str(prior_link.get("claim_id", "")) == target_claim_id
+                        ):
+                            raise CognitiveIntegrityError(
+                                "revision fork rejected: claim "
+                                f"({target_memory_id!r}, {target_claim_id!r}) is already revised "
+                                f"by accepted memory {row['memory_id']!r}"
+                            )
                 memory = {
                     "memory_id": memory_id,
                     "memory_kind": proposal_data["memory_kind"],

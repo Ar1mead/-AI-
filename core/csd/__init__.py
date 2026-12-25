@@ -103,6 +103,7 @@ from .topic_classifier import (
 from .memory_intake import (
     MemoryIntakeDecision, MemoryIntakeError, IntakeProvider,
     OllamaIntakeProvider, validate_intake_decision, intake_decision_to_salience,
+    related_memory_candidates,
 )
 from .intake_retry import (
     FAILURE_CATEGORIES, RetryOutcome, classify_rejection, retry_intake_decision,
@@ -228,6 +229,7 @@ __all__ = [
     "from_memory_record",
     "group_by_topic",
     "intake_decision_to_salience",
+    "related_memory_candidates",
     "rank_by_semantic_similarity",
     "retrieve_layered",
     "retry_intake_decision",
